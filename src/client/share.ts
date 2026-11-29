@@ -55,6 +55,19 @@ export function openAsk(service: AskService, url: string, phone: boolean, standa
   if (standalone) { const target = askLink(service, url, false); win.setTimeout(() => { win.location.href = target; }, 60); return; }
   win.open(askLink(service, url, true), '_blank', 'noopener,noreferrer');
 }
+/**
+ * 다른 앱이 받는 웹 주소(X 아티클 등)를 연다. 아이폰 홈 화면 앱에서 링크를 그냥 열면 앱 안 사파리 창에 갇혀
+ * 그 앱으로 넘어가지 않는다(X 웹은 아티클을 지원하지 않아 '지원되지 않는 페이지'가 뜬다). 피드엑스 화면에서
+ * 잠깐 뒤 스크립트로 넘기면 Grok 때처럼 그 앱이 받는다. 그 밖에는 새 창으로 연다.
+ */
+export function openInApp(url: string, standalone: boolean, win: Pick<Window, 'open' | 'setTimeout' | 'location'> = window) {
+  if (!standalone) { win.open(url, '_blank', 'noopener,noreferrer'); return; }
+  noteExternalTrip();
+  win.setTimeout(() => { win.location.href = url; }, 60);
+}
+/** X 아티클 주소(x.com/i/article/번호, x.com/아이디/article/번호). */
+export const isXArticleUrl = (url: string) => /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:i|[a-z\d_]{1,15})\/articles?\/\d{1,20}(?:[/?#]|$)/i.test(url);
+
 export const openGrok = (url: string, phone: boolean, standalone: boolean, win?: Pick<Window, 'open' | 'setTimeout' | 'location'>) => openAsk('grok', url, phone, standalone, win);
 
 /** Slap 데스크톱 앱(Chrome·Edge에 설치한 Slap)을 바로 여는 전용 주소. Slap 매니페스트의 protocol_handlers가 받는다. */

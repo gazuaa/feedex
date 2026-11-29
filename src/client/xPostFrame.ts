@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import hlsUrl from 'hls.js/dist/hls.light.min.js?url';
 import playerUrl from './xFramePlayer.js?url';
 import { isXStatusUrl } from '../shared/xFeed';
+import { isXArticleUrl, openInApp } from './share';
+import { opensOriginalSeparately } from './originalWindow';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
 import { COMMIT_SHARE, isBackSwipe } from './swipeBack';
 import { bindPhotoZoom } from './photoZoom';
@@ -90,7 +92,7 @@ export function xFrameTools(html: string): string {
   if (!html.includes(X_THREAD_MARK)) return yt;
   const asset = (path: string) => escape(new URL(path, location.origin).href);
   // srcdoc 프레임은 바깥 iframe의 referrerPolicy만으로 내부 영상 요청의 Referer를 없애지 못한다.
-  return `<meta name="referrer" content="no-referrer"><script nonce="sfeed-scroll">addEventListener('error',e=>{if(e.target?.tagName==='IMG')e.target.style.visibility='hidden'},true);addEventListener('click',e=>{if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;const p=e.target.closest('a.photo:not(.video)');if(p){e.preventDefault();const box=p.closest('.media,.quote,article')||document,all=[...box.querySelectorAll('a.photo:not(.video)')],urls=all.map(x=>x.href||x.querySelector('img')?.src||'').filter(Boolean);if(urls.length)parent.postMessage({sfeedXPhotos:{urls,index:Math.max(0,all.indexOf(p))}},'*');return}const a=e.target.closest('a[href]');if(!a||a.hasAttribute('data-x-external'))return;const m=/^https?:\\/\\/(?:(?:www\\.|mobile\\.)?(?:twitter\\.com|x\\.com)|[^/]+)\\/([a-z\\d_]{1,15})\\/status\\/(\\d{1,20})(?:[/?#]|$)/i.exec(a.href);if(m){e.preventDefault();const u='https://x.com/'+m[1]+'/status/'+m[2];const q=a.closest('.quote');const t=q?.querySelector('.text')?.innerText?.trim()||'';const n=q?.querySelector('.who b')?.innerText?.trim()||'';const h=(q?.querySelector('.who span')?.innerText?.trim()||'').replace(/^@/,'');parent.postMessage({sfeedXPost:u,quoteText:t,quoteName:n,quoteHandle:h},'*')}})</script>`
+  return `<meta name="referrer" content="no-referrer"><script nonce="sfeed-scroll">addEventListener('error',e=>{if(e.target?.tagName==='IMG')e.target.style.visibility='hidden'},true);addEventListener('click',e=>{if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;const p=e.target.closest('a.photo:not(.video)');if(p){e.preventDefault();const box=p.closest('.media,.quote,article')||document,all=[...box.querySelectorAll('a.photo:not(.video)')],urls=all.map(x=>x.href||x.querySelector('img')?.src||'').filter(Boolean);if(urls.length)parent.postMessage({sfeedXPhotos:{urls,index:Math.max(0,all.indexOf(p))}},'*');return}const a=e.target.closest('a[href]');if(!a||a.hasAttribute('data-x-external'))return;if(/^https?:\\/\\/(?:www\\.|mobile\\.)?(?:x|twitter)\\.com\\/(?:i|[a-z\\d_]{1,15})\\/articles?\\/\\d+/i.test(a.href)){e.preventDefault();parent.postMessage({sfeedXArticle:a.href},'*');return}const m=/^https?:\\/\\/(?:(?:www\\.|mobile\\.)?(?:twitter\\.com|x\\.com)|[^/]+)\\/([a-z\\d_]{1,15})\\/status\\/(\\d{1,20})(?:[/?#]|$)/i.exec(a.href);if(m){e.preventDefault();const u='https://x.com/'+m[1]+'/status/'+m[2];const q=a.closest('.quote');const t=q?.querySelector('.text')?.innerText?.trim()||'';const n=q?.querySelector('.who b')?.innerText?.trim()||'';const h=(q?.querySelector('.who span')?.innerText?.trim()||'').replace(/^@/,'');parent.postMessage({sfeedXPost:u,quoteText:t,quoteName:n,quoteHandle:h},'*')}})</script>`
     + X_MEDIA_LAYOUT + X_THREAD_START_SCRIPT
     + (html.includes('data-hls-src=') ? `<script nonce="sfeed-scroll" defer src="${asset(playerUrl)}" data-hls="${asset(hlsUrl)}"></script>` : '')
     + yt;
@@ -376,6 +378,9 @@ export function useXPostFrame(frame: RefObject<HTMLIFrameElement | null>, onOpen
         closePhoto = openPhotoViewer(photos.urls, Number(photos.index) || 0);
         return;
       }
+      // X 아티클은 X 앱이 받게 연다(모바일 웹은 아티클을 지원하지 않는다).
+      const article = event.data?.sfeedXArticle;
+      if (typeof article === 'string' && isXArticleUrl(article)) { openInApp(article, opensOriginalSeparately()); return; }
       const url = event.data?.sfeedXPost;
       if (typeof url === 'string' && isXStatusUrl(url)) {
         const text = typeof event.data?.quoteText === 'string' ? event.data.quoteText : '';

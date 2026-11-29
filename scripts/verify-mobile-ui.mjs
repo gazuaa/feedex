@@ -47,6 +47,12 @@ try {
     // Grok: 홈 화면 앱은 피드엑스 페이지를 떠나지 않고 잠깐 뒤 grok.com으로 넘긴다(중간 페이지가 피드엑스를 대신하지 않게).
     const { openGrok, tookExternalTrip } = await vite.ssrLoadModule('/src/client/share.ts');
     const { askLink } = await vite.ssrLoadModule('/src/client/share.ts');
+    // X 아티클(모바일 웹이 지원하지 않음): 홈 화면 앱은 피드엑스 화면에서 잠깐 뒤 넘겨 X 앱이 받게 한다.
+    const { isXArticleUrl, openInApp } = await vite.ssrLoadModule('/src/client/share.ts');
+    assert.equal(isXArticleUrl('https://x.com/i/article/2125311234'), true); assert.equal(isXArticleUrl('https://x.com/RosenvoldGeo/status/1'), false);
+    const appWin = { opened: [], timers: [], location: { href: '' }, open(url) { appWin.opened.push(url); }, setTimeout(fn) { appWin.timers.push(fn); } };
+    openInApp('https://x.com/i/article/1', true, appWin); assert.equal(appWin.opened.length, 0); appWin.timers[0](); assert.equal(appWin.location.href, 'https://x.com/i/article/1');
+    openInApp('https://x.com/i/article/1', false, appWin); assert.equal(appWin.opened[0], 'https://x.com/i/article/1');
     // 공유 메뉴 편집: 저장한 순서대로, 저장한 적 없는 항목은 원래 순서로 뒤에. 새 AI 항목은 처음엔 숨긴다.
     const { orderShareItems, readShareMenu, saveShareMenu } = await vite.ssrLoadModule('/src/client/shareMenu.ts');
     const shareItems = ['copy-link', 'slap', 'x', 'grok', 'chatgpt'].map((id) => ({ id }));
