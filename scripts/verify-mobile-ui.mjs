@@ -49,6 +49,9 @@ try {
     const { askLink } = await vite.ssrLoadModule('/src/client/share.ts');
     // X 아티클(모바일 웹이 지원하지 않음): 홈 화면 앱은 피드엑스 화면에서 잠깐 뒤 넘겨 X 앱이 받게 한다.
     const { isXArticleUrl, openInApp } = await vite.ssrLoadModule('/src/client/share.ts');
+    const { xArticleCardTarget } = await vite.ssrLoadModule('/src/client/share.ts');
+    // 미러의 아티클 카드 링크 번호는 글 번호다. x.com에 그 아티클 주소가 없으니 그 글을 연다.
+    assert.equal(xArticleCardTarget('https://x.com/i/article/2125311234'), 'https://x.com/i/status/2125311234'); assert.equal(xArticleCardTarget('http://x.com/i/article/7'), 'https://x.com/i/status/7'); assert.equal(xArticleCardTarget('https://x.com/a/status/1'), null);
     assert.equal(isXArticleUrl('https://x.com/i/article/2125311234'), true); assert.equal(isXArticleUrl('https://x.com/RosenvoldGeo/status/1'), false);
     const appWin = { opened: [], timers: [], location: { href: '' }, open(url) { appWin.opened.push(url); }, setTimeout(fn) { appWin.timers.push(fn); } };
     openInApp('https://x.com/i/article/1', true, appWin); assert.equal(appWin.opened.length, 0); appWin.timers[0](); assert.equal(appWin.location.href, 'https://x.com/i/article/1');

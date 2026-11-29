@@ -66,7 +66,15 @@ export function openInApp(url: string, standalone: boolean, win: Pick<Window, 'o
   win.setTimeout(() => { win.location.href = url; }, 60);
 }
 /** X 아티클 주소(x.com/i/article/번호, x.com/아이디/article/번호). */
-export const isXArticleUrl = (url: string) => /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:i|[a-z\d_]{1,15})\/articles?\/\d{1,20}(?:[/?#]|$)/i.test(url);
+export const isXArticleUrl = (url: string) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:i|[a-z\d_]{1,15})\/articles?\/\d{1,20}(?:[/?#]|$)/i.test(url);
+/**
+ * X 글 화면의 아티클 카드가 열 주소. 미러는 카드 링크를 /i/article/<그 아티클을 올린 글 번호>로 만든다.
+ * x.com에는 그 주소의 페이지가 없으므로 그 글(x.com/i/status/번호)을 연다. X 앱은 그 글에서 아티클을 보여 준다.
+ */
+export function xArticleCardTarget(url: string): string | null {
+  const id = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/i\/articles?\/(\d{1,20})(?:[/?#]|$)/i.exec(url)?.[1];
+  return id ? `https://x.com/i/status/${id}` : null;
+}
 
 export const openGrok = (url: string, phone: boolean, standalone: boolean, win?: Pick<Window, 'open' | 'setTimeout' | 'location'>) => openAsk('grok', url, phone, standalone, win);
 
