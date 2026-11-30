@@ -52,7 +52,7 @@ import { usePullRefresh } from './client/pullRefresh';
 import { keepResumePoint, startedAfterUpdate, startListAtTop, takeResumePoint, watchAppVersion } from './client/appVersion';
 import { askLink, copyText, openAsk, tookExternalTrip, type AskService } from './client/share';
 import { PullRefreshIndicator } from './components/PullRefreshIndicator';
-import { useScrollRead } from './client/scrollRead';
+import { suppressScrollRead, useScrollRead } from './client/scrollRead';
 import { readRowsExpired, UnreadSession } from './client/unreadSession';
 import { groupReposts, withoutReposters } from './client/repostGroups';
 import { useSyncStatus } from './client/syncStatus';
@@ -328,7 +328,10 @@ export const App: React.FC = () => {
   }, [user?.id]);
 
   useLayoutEffect(() => {
-    if (pendingScroll.current === null) articleListRef.current?.scrollTo({ top: 0 });
+    if (pendingScroll.current === null) {
+      suppressScrollRead(articleListRef.current);
+      articleListRef.current?.scrollTo({ top: 0 });
+    }
   }, [activeScope, activeFolderId, activeFeedId, unreadOnly, savedOnly, searchQuery, articleSort]);
 
   const forgetListAnchor = useListAnchor(articleListRef, visibleArticles, `${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${committedSearch}:${articleSort}`);
@@ -397,8 +400,9 @@ export const App: React.FC = () => {
     if (!resumePlace || (resumePlace.articleId && resumePlace.articleId !== selectedArticleId)) return;
     const want: { list: number | null; reader: number | null } = { list: resumePlace.list, reader: resumePlace.reader }; let tries = 0;
     const reach = (element: HTMLElement | null | undefined, top: number) => {
-      if (!top) { element?.scrollTo({ top: 0 }); return true; }
+      if (!top) { suppressScrollRead(element); element?.scrollTo({ top: 0 }); return true; }
       if (!element || element.scrollHeight - element.clientHeight < top) return false;
+      suppressScrollRead(element);
       element.scrollTo({ top }); return true;
     };
     const timer = setInterval(() => {
@@ -594,6 +598,7 @@ export const App: React.FC = () => {
     if (!articles.some((article) => article.is_read)) return;
     forgetListAnchor();
     list?.scrollTo({ top: 0 });
+    suppressScrollRead(list);
     setArticles((rows) => rows.filter((article) => !article.is_read || article.id === selectedArticleId));
   };
 
@@ -692,6 +697,7 @@ export const App: React.FC = () => {
     if (pendingScroll.current === null || loadingArticles || mobileSidebarOpen || (selectedArticleId && pendingScroll.current !== 0) || articleQueryRef.current !== buildArticleQuery().toString()) return;
     const list = articleListRef.current;
     // 이미 그 자리면 쓰지 않는다. iOS는 관성 스크롤 중에 위치를 쓰면 그 자리에서 멈춘다.
+    if (list && Math.abs(list.scrollTop - pendingScroll.current) >= 1) suppressScrollRead(list);
     if (list && Math.abs(list.scrollTop - pendingScroll.current) >= 1) list.scrollTo({ top: pendingScroll.current });
     pendingScroll.current = null;
   }, [articles, loadingArticles, mobileSidebarOpen, selectedArticleId, buildArticleQuery]);
@@ -701,6 +707,7 @@ export const App: React.FC = () => {
     setRefreshScroll(null);
     if (!isMobile || mobileSidebarOpen || selectedArticleId || readerCache !== refreshScroll.cache || !readerCache.active
       || refreshScroll.query !== displayedArticleQuery.current || refreshScroll.query !== buildArticleQuery().toString()) return;
+    suppressScrollRead(articleListRef.current);
     pendingScroll.current = null;
     forgetListAnchor();
     articleListRef.current?.scrollTo({ top: 0 });
@@ -856,6 +863,7 @@ export const App: React.FC = () => {
     keepSelection = false
   ) => {
     // 목록을 고르면 같은 목록이라도 맨 위부터 보여 준다. 그사이 읽은 글이 빠져 예전 위치는 다른 글을 가리킨다.
+    suppressScrollRead(articleListRef.current);
     pendingScroll.current = null;
     forgetListAnchor();
     articleListRef.current?.scrollTo({ top: 0 });
@@ -989,7 +997,7 @@ export const App: React.FC = () => {
     for (const article of passed) void handleUpdateArticleState(article, { isRead: true }, persist);
   };
   useScrollRead(articleListRef, markReadOnScroll && Boolean(user) && !loadingArticles && !loadingBootstrap && !refreshingFeeds && !(isMobile && (mobileSidebarOpen || selectedArticleId)) && !discoverOpen && !markReadTarget && !blockDialog && !builderEditor && !historyFeed && !renameFeed,
-    `${user?.id}:${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${committedSearch}:${layout}`, handleScrollRead);
+    `${user?.id}:${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${committedSearch}:${layout}:${articleSort}:${showBlockedArticles}:${excludedFeedIds.join(',')}:${articleBlockRevision}`, handleScrollRead);
 
   /**
    * 앱 안에서 보지 않고 원문 페이지를 바로 연다. 맥·윈도우 앱은 기본 브라우저로, 컴퓨터 브라우저는 새 탭으로 열고,
@@ -1206,6 +1214,7 @@ export const App: React.FC = () => {
     pendingScroll.current = 0; forgetListAnchor();
     if (!quiet) setRefreshingFeeds(true);
     // 위쪽의 읽은 행은 새로고침하면 목록에서 빠지므로 맨 위부터 다시 시작한다.
+    suppressScrollRead(articleListRef.current);
     articleListRef.current?.scrollTo({ top: 0 });
     let counts: Promise<unknown> = Promise.resolve();
     try {
@@ -1960,6 +1969,7 @@ export const App: React.FC = () => {
       {feedExclusionsOpen && <FeedExclusionsDialog key={user.id} subscriptions={subscriptions} folders={folders} excluded={excludedFeedIds} onClose={() => setFeedExclusionsOpen(false)} onSave={async ids => {
         await saveFeedExclusions(ids);
         if (filterAllFeeds) {
+          suppressScrollRead(articleListRef.current);
           forgetListAnchor(); pendingScroll.current = 0; articleListRef.current?.scrollTo({ top: 0 });
           if (selectedArticle && ids.includes(selectedArticle.feed_id)) setSelectedArticleId(null);
         }

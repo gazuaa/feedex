@@ -13,7 +13,7 @@ try {
     observe() {} unobserve() {} disconnect() {}
     emit(rows) { this.callback(rows); }
   };
-  const { bindScrollRead } = await vite.ssrLoadModule('/src/client/scrollRead.ts');
+  const { bindScrollRead, suppressScrollRead } = await vite.ssrLoadModule('/src/client/scrollRead.ts');
   const root = new EventTarget(), frames = new Map(), marked = [];
   let frameId = 0, allowed = true, blocked = false;
   const view = { requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; }, cancelAnimationFrame(id) { frames.delete(id); } };
@@ -45,7 +45,35 @@ try {
   allowed = true; blocked = true; a.top = 110; visible(a); root.dispatchEvent(new Event('wheel')); a.top = -10; scroll(1100);
   await new Promise((resolve) => setTimeout(resolve, 280));
   assert.equal(marked.length, 1, 'settings/dialogs do not trigger automatic reading');
-  cleanup(); root.dispatchEvent(new Event('wheel')); scroll(1300);
+  blocked = false;
+  const jumped = row('jumped', 110);
+  visible(jumped);
+  root.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 60 }));
+  suppressScrollRead(root, 400);
+  jumped.top = -20; scroll(1500);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.equal(marked.length, 1, 'suppressScrollRead blocks marking even right after wheel input');
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  const upBounce = row('up-bounce', 110);
+  visible(upBounce);
+  root.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: -40 }));
+  scroll(1400);
+  upBounce.top = -20; scroll(1420);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.equal(marked.length, 1, 'upward wheel/scroll followed by downward bounce does not mark rows read');
+  const collapsed = { dataset: { articleId: 'collapsed', articleRead: 'false' }, isConnected: true, getBoundingClientRect() { return { top: 0, bottom: 0 }; } };
+  visible(collapsed);
+  root.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 60 }));
+  scroll(1520);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.equal(marked.length, 1, 'zero-height collapsed rows are never marked read');
+  const domShift = row('dom-shift', 110);
+  visible(domShift);
+  root.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 60 }));
+  domShift.top = -30; scroll(1520);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.equal(marked.length, 1, 'DOM layout shifts without downward scrollTop delta do not mark rows read');
+  cleanup(); root.dispatchEvent(new Event('wheel')); scroll(1600);
   assert.equal(frames.size, 0);
 
   const { UnreadSession, readRowsExpired } = await vite.ssrLoadModule('/src/client/unreadSession.ts');

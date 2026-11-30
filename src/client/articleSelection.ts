@@ -1,3 +1,4 @@
+import { suppressScrollRead } from './scrollRead';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** 선택한 글이 바뀌면 목록 안의 이전 포커스도 옮긴다. 본문·검색창의 포커스는 유지한다. */
@@ -7,7 +8,10 @@ export function followArticleSelection(list: HTMLElement | null, selectedId: str
   if (!selected) return false;
   const previous = focused?.closest('[data-article-id]');
   if (previous && list.contains(previous) && previous !== selected) selected.focus({ preventScroll: true });
-  if (scroll && selected.getClientRects().length) selected.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  if (scroll && selected.getClientRects().length) {
+    suppressScrollRead(list.closest?.<HTMLElement>('.feedex-feed-list') ?? list);
+    selected.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
   return true;
 }
 
