@@ -16,7 +16,10 @@ export type WebResult = { html: string; url: string; phone?: boolean; textOnly?:
 export class ArticleResources {
   private requests = new Map<string, Promise<unknown>>();
   private failures = new Map<string, number>();
-  private preparedCopies = new Map<string, { source: object; result: WebResult }>();
+  private preparedCopies = new Map<string, { source: object; result: WebResult; generation?: number }>();
+  // 같은 글의 저장은 나중에 시작한 요청이 이긴다. 먼저 시작한 미리 받기가 늦게 끝나 새로고침한 본문을 덮지 않게 한다.
+  private started = 0;
+  private newestWrite = new Map<string, number>();
   private copyOrigins = new Set<string>();
   private webPreloads = 0;
   private webPreloadFlights = new Set<Promise<unknown>>();
@@ -40,9 +43,24 @@ export class ArticleResources {
   }
   /** 이미 준비된 사본이 메모리에 있으면 비동기 대기 없이 바로 돌려준다. */
   peekCachedWeb(article: ArticleItem): WebResult | undefined {
-    return this.preparedCopies.get(article.id)?.result;
+    const prepared = this.preparedCopies.get(article.id);
+    // 캐시를 지우기 전에 준비한 사본은 쓰지 않는다. 기기 저장소를 비워도 메모리 사본이 남아 예전 본문이 보였다.
+    if (prepared && prepared.generation !== cacheGeneration.get(this.account)) { this.preparedCopies.delete(article.id); return; }
+    return prepared?.result;
+  }
+  /** 저장 순서표. 시작할 때 받은 번호보다 나중에 시작한 요청이 이미 저장했으면 저장하지 않는다. */
+  private claim() { return ++this.started; }
+  private mayWrite(key: string, started: number) {
+    if ((this.newestWrite.get(key) || 0) > started) return false;
+    this.newestWrite.set(key, started);
+    return true;
+  }
+  private prepare(article: ArticleItem, source: object, result: WebResult, generation: number | undefined) {
+    this.preparedCopies.delete(article.id); this.preparedCopies.set(article.id, { source, result, generation });
+    if (this.preparedCopies.size > 24) this.preparedCopies.delete(this.preparedCopies.keys().next().value!);
   }
   async cachedWeb(article: ArticleItem): Promise<WebResult | undefined> {
+    const generation = cacheGeneration.get(this.account);
     const stored = await readContent(this.account, `web:${article.id}`);
     // 예전 X 글 사본은 댓글 자리만 회색으로 남은 x.com 화면이거나, 인용 글 상자가 깨진 사본이다. 지금 방식의 사본을 새로 받게 한다.
     // 깨진 SVG나 대리 경로(/page-asset/) 없이 http 그림·스타일이 남은 사본도 다시 받는다.
@@ -57,10 +75,9 @@ export class ArticleResources {
     }
     try { this.copyOrigins.add(new URL(article.url).origin); } catch {}
     const prepared = this.preparedCopies.get(article.id);
-    if (prepared?.source === stored.data) return prepared.result;
+    if (prepared?.source === stored.data && prepared.generation === generation) return prepared.result;
     const result = stored.data.thread ? stored.data : { ...stored.data, html: revealCopyImages(stored.data.html) };
-    this.preparedCopies.delete(article.id); this.preparedCopies.set(article.id, { source: stored.data, result });
-    if (this.preparedCopies.size > 24) this.preparedCopies.delete(this.preparedCopies.keys().next().value!);
+    this.prepare(article, stored.data, result, generation);
     return result;
   }
   private async once<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -70,12 +87,12 @@ export class ArticleResources {
   /** 리더 본문. `force`는 기기와 서버에 남은 본문을 쓰지 않고 원문에서 다시 뽑는다(기사 새로고침). */
   reader(article: ArticleItem, force = false): Promise<ArticleItem> {
     return this.once(`reader:${article.id}${force ? ':force' : ''}`, async () => {
-      const generation = cacheGeneration.get(this.account), cached = await this.hydrate(article);
+      const started = this.claim(), generation = cacheGeneration.get(this.account), cached = await this.hydrate(article);
       if (cached.full_content_html && !force) return cached;
       if (!this.current()) throw new Error('Session changed');
       const result = await this.request<ReaderResult>(`/api/articles/${article.id}/reader-view`, { method: 'POST', body: JSON.stringify(force ? { force: true } : {}) });
       const updated = { ...cached, full_content_html: result.fullContentHtml, body_deferred: false, ...(result.publishedAt ? { published_at: result.publishedAt } : {}) };
-      if (this.current() && generation === cacheGeneration.get(this.account)) await writeContent(this.account, `article:${article.id}`, { id: article.id, url: article.url, content_html: updated.content_html, full_content_html: updated.full_content_html, published_at: updated.published_at, date_source: updated.date_source });
+      if (this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`reader:${article.id}`, started)) await writeContent(this.account, `article:${article.id}`, { id: article.id, url: article.url, content_html: updated.content_html, full_content_html: updated.full_content_html, published_at: updated.published_at, date_source: updated.date_source });
       return updated;
     });
   }
@@ -99,7 +116,7 @@ export class ArticleResources {
   refreshWeb(article: ArticleItem): Promise<WebResult> { return this.loadWeb(article, false, true); }
   private loadWeb(article: ArticleItem, background: boolean, fresh = false): Promise<WebResult> {
     return this.once(`${fresh ? 'refresh' : 'web'}:${article.id}`, async () => {
-      const generation = cacheGeneration.get(this.account), stored = fresh ? undefined : await this.cachedWeb(article);
+      const started = this.claim(), generation = cacheGeneration.get(this.account), stored = fresh ? undefined : await this.cachedWeb(article);
       if (stored) return stored;
       if (!this.current()) throw new Error('Session changed');
       let result: WebResult | null = null;
@@ -120,11 +137,9 @@ export class ArticleResources {
         try { result = await this.request<WebResult>(`/api/articles/${article.id}/web-copy`); }
         catch (error) { throw deviceError || error; }
       }
-      if (!result.textOnly && !result.partial && (!isXStatusUrl(article.url) || result.thread) && this.current() && generation === cacheGeneration.get(this.account)) {
+      if (!result.textOnly && !result.partial && (!isXStatusUrl(article.url) || result.thread) && this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`web:${article.id}`, started)) {
         await writeContent(this.account, `web:${article.id}`, result);
-        this.preparedCopies.delete(article.id);
-        this.preparedCopies.set(article.id, { source: result, result: result.thread ? result : { ...result, html: revealCopyImages(result.html) } });
-        if (this.preparedCopies.size > 24) this.preparedCopies.delete(this.preparedCopies.keys().next().value!);
+        this.prepare(article, result, result.thread ? result : { ...result, html: revealCopyImages(result.html) }, generation);
       }
       try { this.copyOrigins.add(new URL(article.url).origin); } catch {}
       return result;
@@ -147,10 +162,10 @@ export class ArticleResources {
   /** 휴대폰 폭에 맞춘 사본. 데스크톱에만 맞는 저장본을 대신한다. */
   phoneWeb(article: ArticleItem): Promise<WebResult> {
     return this.once(`phone:${article.id}`, async () => {
-      const generation = cacheGeneration.get(this.account);
+      const started = this.claim(), generation = cacheGeneration.get(this.account);
       if (!this.current()) throw new Error('Session changed');
       const result = { ...await this.request<WebResult>(`/api/articles/${article.id}/web-copy?layout=phone`), phone: true };
-      if (this.current() && generation === cacheGeneration.get(this.account)) await writeContent(this.account, `web:${article.id}`, result);
+      if (this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`web:${article.id}`, started)) await writeContent(this.account, `web:${article.id}`, result);
       return result;
     });
   }

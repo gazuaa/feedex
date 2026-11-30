@@ -165,6 +165,25 @@ try {
   await maintainDeviceCache('refresh-owner',true);
 
   // 사이트별 프레임 판단: 프레임 거부와 허용은 기억하고, 보안 확인·HTTP 오류처럼 잠깐인 결과는 기억하지 않는다.
+  // 먼저 시작한 미리 받기가 새로고침보다 늦게 끝나도 새 본문을 덮지 않는다.
+  const raceGates=[]; let raceVersion=1;
+  const raceRequest=async(path)=>{ const version=raceVersion++; await new Promise(resolve=>raceGates.push(resolve)); if(path.endsWith('/reader-view')) return {fullContentHtml:'<p>Race reader v'+version+'</p>'}; return {html:page.replace('Original web layout','Race copy v'+version),url:'https://ordinary.example.test/race'}; };
+  const raceArticle={id:'race-1',feed_id:'ordinary',url:'https://ordinary.example.test/race',title:'Race',feed_title:'Ordinary',content_html:'<p>Feed</p>',full_content_html:null,is_read:false,is_saved:false};
+  const racing=new ArticleResources('race-owner',()=>true,raceRequest);
+  const slowPrefetch=racing.web(raceArticle,true); while(raceGates.length<1) await new Promise(setImmediate);
+  const refreshedCopy=racing.refreshWeb(raceArticle); while(raceGates.length<2) await new Promise(setImmediate);
+  raceGates[1](); assert.match((await refreshedCopy).html,/Race copy v2/);
+  raceGates[0](); await slowPrefetch;
+  assert.match((await readContent('race-owner','web:race-1')).data.html,/Race copy v2/,'a late prefetch does not overwrite the refreshed copy');
+  assert.match(racing.peekCachedWeb(raceArticle).html,/Race copy v2/,'the in-memory copy is the refreshed one too');
+  const slowReader=racing.reader(raceArticle); while(raceGates.length<3) await new Promise(setImmediate);
+  const forcedReader=racing.reader(raceArticle,true); while(raceGates.length<4) await new Promise(setImmediate);
+  raceGates[3](); assert.match((await forcedReader).full_content_html,/Race reader v4/);
+  raceGates[2](); await slowReader;
+  assert.match((await racing.hydrate(raceArticle)).full_content_html,/Race reader v4/,'a late reader prefetch does not overwrite the refreshed body');
+  // 캐시를 지우면 메모리에 준비해 둔 사본도 쓰지 않는다.
+  await maintainDeviceCache('race-owner',true);
+  assert.equal(racing.peekCachedWeb(raceArticle),undefined,'clearing the cache drops the in-memory copy');
   const frames=new ArticleResources('frame-owner',()=>true,async()=>({}));
   assert.equal(frames.knownFrame('https://decrypt.co/1/a'),undefined,'an unseen site is checked first');
   frames.rememberFrame('https://decrypt.co/1/a',{embeddable:false,reason:'framing'});
@@ -197,7 +216,7 @@ try {
   await maintainDeviceCache('x-owner',true);
   await maintainDeviceCache('fast-owner',true);
   await maintainDeviceCache('reader-owner',true);
-  console.log('PASS: per-site frame decisions; old X copies replaced by saved post-and-replies copies; article refresh replacing saved web copies, reader bodies and feed details; view-aware prefetch, two web requests at once, shared foreground request, zero-network cached opening without repeated HTML parsing; live sites unchanged, other blocked origins prepared; cache-clear/account guards; web selected with a loading cover until the site is ready; AI summary in the web view above the site, after fetching the article body.');
+  console.log('PASS: per-site frame decisions; old X copies replaced by saved post-and-replies copies; article refresh replacing saved web copies, reader bodies and feed details; view-aware prefetch, two web requests at once, shared foreground request, zero-network cached opening without repeated HTML parsing; live sites unchanged, other blocked origins prepared; cache-clear/account guards; late prefetches never overwrite refreshed copies or bodies; cleared caches drop in-memory copies; web selected with a loading cover until the site is ready; AI summary in the web view above the site, after fetching the article body.');
 } finally {
   globalThis.fetch=originalFetch;
   for(const [key,descriptor] of originals){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}

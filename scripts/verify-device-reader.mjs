@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 
 const originalNow = Date.now, originals = new Map(['indexedDB', 'IDBKeyRange', 'localStorage', 'window'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 const values = new Map();
-for (const [key, value] of Object.entries({ indexedDB, IDBKeyRange, localStorage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, window: { matchMedia: () => ({ matches: false }) } })) Object.defineProperty(globalThis, key, { configurable: true, value });
+for (const [key, value] of Object.entries({ indexedDB, IDBKeyRange, localStorage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} } })) Object.defineProperty(globalThis, key, { configurable: true, value });
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'silent' });
 try {
   const prefs = await vite.ssrLoadModule('/src/client/devicePreferences.ts');

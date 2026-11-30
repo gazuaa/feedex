@@ -15,6 +15,8 @@ try{
     }
     return element;
   };
+  // pwa.ts가 불러올 때 화면 방식(display-mode)을 묻는다. linkedom에는 matchMedia가 없다.
+  window.matchMedia??=()=>({matches:false,addEventListener(){},removeEventListener(){}});
   Object.defineProperties(globalThis,{window:{configurable:true,value:window},document:{configurable:true,value:document}});
   const {openPhotoViewer}=await vite.ssrLoadModule('/src/client/xPostFrame.ts');
   const photo='https://example.test/photo.jpg';
