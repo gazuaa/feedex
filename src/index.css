@@ -73,7 +73,6 @@ html.dark .feedex-block-bar .feedex-filter-chip:is([data-active], [aria-pressed=
 }
 @container feed-filters (max-width: 300px) {
   .feedex-block-bar .feedex-filter-chip { flex: 1 1 auto; gap: 4px; padding-inline: 7px; }
-  .feedex-filter-chip > svg { display: none; }
 }
 .feedex-block-empty { padding: 64px 24px; text-align: center; color: var(--feedex-muted); font-size: 13px; line-height: 1.8; }
 .feedex-block-overlay { position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #02061780; }
