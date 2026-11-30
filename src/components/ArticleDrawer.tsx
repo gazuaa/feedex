@@ -297,6 +297,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const [readerFailedFor, setReaderFailedFor] = useState<string | null>(null);
   // 기사 새로고침 중인지, 원본 프레임을 몇 번 다시 불러왔는지.
   const [refreshing, setRefreshing] = useState(false);
+  // 화면에 새 본문을 반영한 뒤에는 먼저 시작한 조회가 화면을 다시 바꾸지 않는다.
+  const displayedRefresh = useRef({ web: 0, reader: 0 });
   const [frameReloads, setFrameReloads] = useState(0);
   const shownArticleId = useRef(article?.id); shownArticleId.current = article?.id;
   const [frame, setFrame] = useState<{ articleId: string; embeddable: boolean; url: string; reason?: string; layoutWidth?: number } | null>(null);
@@ -573,19 +575,21 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다.
   useEffect(() => {
     if (!article || mode !== 'reader' || article.full_content_html || readerFailedFor === article.id) return;
-    let active = true;
+    let mounted = true;
+    const revision = displayedRefresh.current.reader;
+    const active = () => mounted && revision === displayedRefresh.current.reader;
     setScrapingReader(true);
     (resources ? resources.reader(article).then((body) => ({ fullContentHtml: body.full_content_html!, publishedAt: body.published_at })) : apiRequest<{ fullContentHtml: string; publishedAt?: string }>(`/api/articles/${article.id}/reader-view`, { method: 'POST', body: '{}' }))
       .then((res) => {
-        if (!active) return;
+        if (!active()) return;
         onUpdateArticleFields(article.id, {
           full_content_html: res.fullContentHtml,
           ...(res.publishedAt ? { published_at: res.publishedAt } : {}),
         });
       })
-      .catch(() => { if (active) setReaderFailedFor(article.id); })
-      .finally(() => { if (active) setScrapingReader(false); });
-    return () => { active = false; setScrapingReader(false); };
+      .catch(() => { if (active()) setReaderFailedFor(article.id); })
+      .finally(() => { if (active()) setScrapingReader(false); });
+    return () => { mounted = false; setScrapingReader(false); };
   }, [article?.id, article?.body_deferred, mode, readerRetry]);
 
   // 사이트를 바로 보여 준다. 캐시된 사본은 서버 확인 없이 그린다.
@@ -593,7 +597,9 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   // 오류 화면을 그리고, 판단이 늦거나 실패하면 그 화면에 머문다. 이미 판단한 사이트는 바로 정한다.
   useEffect(() => {
     if (!article || mode !== 'web' || nativeWeb || mobileOriginal) return;
-    let active = true, retry: { stop: () => void } | undefined;
+    let mounted = true, retry: { stop: () => void } | undefined;
+    const revision = displayedRefresh.current.web;
+    const active = () => mounted && revision === displayedRefresh.current.web;
     let xRetry: ReturnType<typeof setTimeout> | undefined;
     const preferTableCopy = mobileTableSite;
     // X는 다른 사이트의 프레임을 늘 거부하므로 묻지 않고 바로 사본을 받는다.
@@ -601,13 +607,14 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     setFrame(known && !preferTableCopy ? { articleId: article.id, ...known } : null);
     const load = async () => {
       const cached = await resources?.cachedWeb(article);
-      if (!active) return;
+      if (!active()) return;
       if (cached) { setFrame({ articleId: article.id, embeddable: false, url: cached.url }); setWebCopy({ articleId: article.id, ...cached }); return; }
       const loadCopy = () => resources ? resources.web(article) : apiRequest<WebResult>(`/api/articles/${article.id}/web-copy`);
       if (isXStatusUrl(article.url)) {
         const loadThread = async (attempt: number) => {
+          if (!active()) return;
           const copy = await loadCopy().catch(() => null);
-          if (!active) return;
+          if (!active()) return;
           if (copy?.thread && !copy.partial) { setWebCopy({ articleId: article.id, ...copy }); return; }
           // 불완전한 응답과 일시적인 실패는 미리보기를 남겨 두고 몇 번 더 확인한다.
           const delay = X_RETRY_DELAYS[attempt];
@@ -619,7 +626,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       }
       // 원문 프레임 안의 표는 직접 수정할 수 없으므로, 표가 있는 기사에만 사본을 우선 사용한다.
       const tableCopy = preferTableCopy ? await loadCopy().catch(() => null) : null;
-      if (!active) return;
+      if (!active()) return;
       if (tableCopy?.html && /<table[\s>]/i.test(tableCopy.html)) {
         setFrame({ articleId: article.id, embeddable: false, url: tableCopy.url });
         setWebCopy({ articleId: article.id, ...tableCopy });
@@ -628,10 +635,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       if (resources && publicDeviceArticle(article.url)) {
         setFrame({ articleId: article.id, embeddable: false, url: article.url, reason: 'framing' });
         // 원문 사이트가 리더 서비스를 잠시 막았으면, 이 글을 보고 있는 동안 자동으로 다시 받는다.
-        const attempt = retryChallenged(() => resources.web(article), (error) => { if (active) setWebCopy({ articleId: article.id, html: null, error: error.message, retrying: true }); });
+        const attempt = retryChallenged(() => resources.web(article), (error) => { if (active()) setWebCopy({ articleId: article.id, html: null, error: error.message, retrying: true }); });
         retry = attempt;
-        try { const copy = await attempt.result; if (active) setWebCopy({ articleId: article.id, html: copy.html, textOnly: copy.textOnly, thread: copy.thread }); }
-        catch (error) { if (active) setWebCopy({ articleId: article.id, html: null, error: error instanceof Error ? error.message : undefined }); }
+        try { const copy = await attempt.result; if (active()) setWebCopy({ articleId: article.id, html: copy.html, textOnly: copy.textOnly, thread: copy.thread }); }
+        catch (error) { if (active()) setWebCopy({ articleId: article.id, html: null, error: error instanceof Error ? error.message : undefined }); }
         return;
       }
       // 프레임을 거부한다고 이미 알게 된 사이트는 다시 묻지 않고 바로 사본을 받는다.
@@ -645,16 +652,16 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           result = { embeddable: false, url: article.url.replace(/^http:/, 'https:') };
         }
       }
-      if (!active) return;
+      if (!active()) return;
       setFrame({ articleId: article.id, ...result });
       if (result.embeddable) return;
       try {
         const copy = tableCopy ?? await loadCopy();
-        if (active) setWebCopy({ articleId: article.id, ...copy });
-      } catch (error) { if (active) setWebCopy({ articleId: article.id, html: null, error: error instanceof Error ? error.message : undefined }); }
+        if (active()) setWebCopy({ articleId: article.id, ...copy });
+      } catch (error) { if (active()) setWebCopy({ articleId: article.id, html: null, error: error instanceof Error ? error.message : undefined }); }
     };
     void load().catch(() => {});
-    return () => { active = false; retry?.stop(); clearTimeout(xRetry); };
+    return () => { mounted = false; retry?.stop(); clearTimeout(xRetry); };
   }, [article?.id, mode, resources, isMobile]);
 
   // 글이 데스크톱 열 옆의 좁은 틈에 놓이는 사본(framedCopy 참고)은 한 번만,
@@ -667,7 +674,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       if (event.source !== copyRef.current?.contentWindow || !event.data?.sfeedSqueezed) return;
       setWebCopy((copy) => copy?.articleId === target.id ? { ...copy, phone: true, fitting: true } : copy);
       resources.phoneWeb(target)
-        .then((copy) => setWebCopy((current) => current?.articleId === target.id ? { articleId: target.id, html: copy.html, phone: true } : current))
+        .then((copy) => setWebCopy((current) => current?.articleId === target.id && current.fitting && current.html === webCopy.html ? { articleId: target.id, html: copy.html, phone: true } : current))
         .catch(() => setWebCopy((current) => current?.articleId === target.id ? { ...current, fitting: false } : current));
     };
     window.addEventListener('message', message);
@@ -708,7 +715,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           // 원래 모양을 보던 중이면 본문만 받은 것으로 바꾸지 않는다.
           if (copy.textOnly && previous && !previous.textOnly) { if (here()) setWebCopy(previous); message = t('사이트가 잠시 막아 원래 모양을 새로 받지 못했어요. 보던 사본을 그대로 둘게요.', 'The site blocked the request, so the original layout could not be refreshed. Keeping the copy you were reading.'); }
           else if (copy.partial && previous?.thread && !previous.partial) { message = t('X 원글을 새로 받지 못했어요. 보던 대화를 그대로 표시합니다.', 'Could not get the X parent post again. Keeping the conversation you were reading.'); }
-          else if (here()) setWebCopy({ articleId: target.id, ...copy });
+          else if (here()) {
+            if (!copy.partial && !copy.textOnly) displayedRefresh.current.web++;
+            setFrame(current => current?.articleId === target.id && !current.embeddable
+              ? current : { articleId: target.id, embeddable: false, url: copy.url });
+            setWebCopy({ articleId: target.id, ...copy });
+          }
         } catch (error) {
           if (here()) setWebCopy(previous ?? { articleId: target.id, html: null, error: error instanceof Error ? error.message : undefined });
           throw error;
@@ -719,7 +731,11 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           : await apiRequest<{ fullContentHtml: string; publishedAt?: string }>(`/api/articles/${target.id}/reader-view`, { method: 'POST', body: JSON.stringify({ force: true }) });
         if (!body.fullContentHtml) throw new Error(t('리더 본문이 비어 있습니다.', 'The reader text is empty.'));
         onUpdateArticleFields(target.id, { full_content_html: body.fullContentHtml, ...(body.publishedAt ? { published_at: body.publishedAt } : {}) });
-        if (here()) setReaderFailedFor((failed) => failed === target.id ? null : failed);
+        if (here()) {
+          displayedRefresh.current.reader++;
+          setScrapingReader(false);
+          setReaderFailedFor((failed) => failed === target.id ? null : failed);
+        }
       } else {
         const latest = resources ? await resources.latest(target) : (await apiRequest<{ articles: ArticleItem[] }>(`/api/articles?articleId=${encodeURIComponent(target.id)}`)).articles[0];
         if (!latest) throw new Error(t('글을 찾을 수 없습니다.', 'Article not found.'));

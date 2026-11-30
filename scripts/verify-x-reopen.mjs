@@ -48,6 +48,34 @@ try{
   await show(rows[0]);await show(rows[1]);
   for(let n=0;n<4;n++)await show(rows[n%2]);
   assert.equal(requests,2,'다른 글을 읽고 돌아와도 저장된 사본을 다시 요청하지 않는다.');
+  // 글을 여는 요청이 늦어져도 사용자가 새로고침한 화면을 덮지 않는다.
+  const overlap = { ...rows[0], id: 'refresh-overlap' };
+  let finishOpening;
+  const thread = (text) => ({ url: overlap.url, thread: true, html: `<main>${text}</main>` });
+  const delayed = {
+    async cachedWeb() {},
+    web() { return new Promise(resolve => { finishOpening = resolve; }); },
+    async refreshWeb() { return thread('새 본문'); },
+  };
+  await act(async () => { root.render(React.createElement(ArticleDrawer, { ...props, key: overlap.id, article: overlap, resources: delayed })); });
+  const refresh = () => document.querySelector('button[aria-label="기사 새로고침"]').click();
+  const shows = (text) => [...document.querySelectorAll('iframe')].some(frame => frame.getAttribute('srcdoc')?.includes(text));
+  await act(async () => { refresh(); });
+  assert.ok(shows('<main>새 본문</main>'));
+  await act(async () => { finishOpening(thread('이전 본문')); });
+  assert.ok(shows('<main>새 본문</main>'));
+  assert.ok(!shows('<main>이전 본문</main>'));
+
+  const readerUpdates = [];
+  const readerResources = { reader(_article, force) {
+    return force ? Promise.resolve({ full_content_html: '새 본문' }) : new Promise(resolve => { finishOpening = resolve; });
+  } };
+  await act(async () => { root.render(React.createElement(ArticleDrawer, { ...props, key: 'reader-overlap', article: { ...overlap, url: 'https://example.test/article' },
+    resources: readerResources, viewMode: 'reader', onUpdateArticleFields: (_id, fields) => readerUpdates.push(fields.full_content_html) })); });
+  await act(async () => { refresh(); });
+  await act(async () => { finishOpening({ full_content_html: '이전 본문' }); });
+  assert.deepEqual(readerUpdates, ['새 본문']);
+
   const reply = { ...rows[0], id: 'partial-reply', title: 'R to @parent: Reply preview' };
   let attempts = 0;
   const readyThread = { url: reply.url, thread: true, html: '<main>Original parent and reply</main>', translationProof: 'test-proof' };
