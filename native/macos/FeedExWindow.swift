@@ -56,6 +56,75 @@ private func number(_ value: Any?) -> CGFloat? {
     return nil
 }
 
+/// CoinDesk 원문 페이지에서 최상단 헤더 위에 생기는 비어 있는 광고 배너 여백을 접는다.
+private let coinDeskTopGapScript = ###"""
+(() => {
+  if (!/(?:^|\.)coindesk\.com$/i.test(location.hostname)) return;
+  const collapse = (el) => {
+    el.style.setProperty('display', 'none', 'important');
+    el.style.setProperty('height', '0px', 'important');
+    el.style.setProperty('min-height', '0px', 'important');
+  };
+  const isBlankOrAd = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.matches('header, nav, main, article, footer, h1, form, input, button')) return false;
+    if (el.querySelector('header, nav, main, article, h1, form, input, button, a[href="/"]')) return false;
+    const text = (el.innerText ?? el.textContent ?? '').replace(/\b(?:advertisement|sponsored|ad|ads)\b/gi, '').trim();
+    if (text) return false;
+    return el.getBoundingClientRect().height >= 40;
+  };
+  const run = () => {
+    const header = Array.from(document.querySelectorAll('header, [role="banner"]')).find((el) => {
+      if (el.closest('article, main')) return false;
+      return el.getBoundingClientRect().height > 0;
+    });
+    if (!header) return;
+    let cur = header;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (isBlankOrAd(prev)) collapse(prev);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const anchor = header.querySelector('nav, a[href="/"], button');
+    if (anchor) {
+      let inner = anchor;
+      while (inner && inner !== header) {
+        let prev = inner.previousElementSibling;
+        while (prev) {
+          if (isBlankOrAd(prev)) collapse(prev);
+          prev = prev.previousElementSibling;
+        }
+        inner = inner.parentElement;
+      }
+    }
+    if (header.getBoundingClientRect().top + window.scrollY > 40) {
+      let node = header;
+      while (node && node.nodeType === 1) {
+        const style = getComputedStyle(node);
+        if (parseFloat(style.marginTop) >= 40) node.style.setProperty('margin-top', '0px', 'important');
+        if (parseFloat(style.paddingTop) >= 40) node.style.setProperty('padding-top', '0px', 'important');
+        if (node === document.documentElement) break;
+        node = node.parentElement;
+      }
+    }
+  };
+  run();
+  window.addEventListener('load', run, { once: true });
+  let timer = 0;
+  const observer = new MutationObserver(() => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(run, 80);
+  });
+  if (document.documentElement) {
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+  }
+  setTimeout(() => { observer.disconnect(); if (timer) clearTimeout(timer); }, 10000);
+})();
+"""###
+
 @MainActor
 final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, ASWebAuthenticationPresentationContextProviding {
     let home: URL
@@ -85,6 +154,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         appConfiguration.websiteDataStore = store
         let articleConfiguration = WKWebViewConfiguration()
         articleConfiguration.websiteDataStore = store
+        articleConfiguration.userContentController.addUserScript(WKUserScript(source: coinDeskTopGapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         app = WKWebView(frame: .zero, configuration: appConfiguration)
         article = WKWebView(frame: .zero, configuration: articleConfiguration)
         debug = DebugTools.fromEnvironment()
