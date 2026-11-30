@@ -89,7 +89,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') onCommitSearch?.(searchQuery); }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                onCommitSearch?.(searchQuery);
+                // 검색을 마쳤으니 포커스를 빼서 커서를 숨기고 단축키로 바로 탐색할 수 있게 한다.
+                e.currentTarget.blur();
+              }}
               placeholder={t('키워드 검색 (제목, 요약, 피드, 작성자)...', 'Search title, summary, feed, author…')}
               className={`w-full pl-9 pr-7 py-1.5 rounded-xl text-xs border transition focus:outline-none focus:border-emerald-500 ${
                 isDark
