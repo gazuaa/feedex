@@ -23,7 +23,7 @@ import { providers as xProviders, XFeedError } from './xFeed';
 import { mirrorStatuses, staleXAccounts } from './xMirrorHealth';
 import { inheritXView, saveXView } from './xViews';
 import { fetchXThread, refreshXCardImages, verifiedXThread, xStatusUrl, xThreadSummaryPosts, xThreadTranslationBody, xThreadWithProof } from './xThread';
-import { isXProfileFeed } from '../shared/xFeed';
+import { isXProfileFeed, xStatusId } from '../shared/xFeed';
 import { importOpmlFeed, OpmlSourceError } from './opmlImporter';
 import { requestLang, runWithLang } from './requestLang';
 import { lang, t } from '../shared/i18n';
@@ -1191,48 +1191,69 @@ app.post('/api/articles/mark-all-read', async (c) => {
   }>();
 
   const scope = body.scope || 'all';
-  const conditions: string[] = ['s.user_id = ?', shownToSubscriber(await pauseSupported(c.env.DB))];
-  const params: unknown[] = [user.id];
-
-  if (scope === 'folder' && body.folderId) {
-    conditions.push('s.folder_id = ?');
-    params.push(body.folderId);
-  } else if (scope === 'feed' && body.feedId) {
-    conditions.push('s.feed_id = ?');
-    params.push(body.feedId);
-  } else if (scope === 'saved') {
-    conditions.push('COALESCE(st.is_saved, 0) = 1');
-  } else if (scope === 'today') {
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    conditions.push('a.published_at >= ?');
-    params.push(twentyFourHoursAgo);
-  }
+  const paused = await pauseSupported(c.env.DB);
+  const cutoff = unreadCutoff();
+  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const excludedFeedIds = scopedExcludedFeeds(scope, Boolean(body.savedOnly), body.excludedFeedIds);
-  if (excludedFeedIds.length) {
-    conditions.push('a.feed_id NOT IN (SELECT value FROM json_each(?))');
-    params.push(JSON.stringify(excludedFeedIds));
-  }
-  if (body.savedOnly && scope !== 'saved') conditions.push('COALESCE(st.is_saved, 0) = 1');
   const search = typeof body.search === 'string' ? body.search.trim() : '';
-  if (search) {
-    conditions.push(SEARCH_MATCH);
-    params.push(...searchParams(search));
-  }
+
+  // 기본 범위 필터를 별칭(a, s, f, st)에 맞춰 만든다. X 재게시 묶음 형제를 찾는 보조 쿼리에서도 같은 범위를 쓴다.
+  const buildFilters = (suffix = '') => {
+    const a = `a${suffix}`, s = `s${suffix}`, f = `f${suffix}`, st = `st${suffix}`;
+    const conditions: string[] = [`${s}.user_id = ?`, shownToSubscriber(paused, s, a)];
+    const params: unknown[] = [user.id];
+
+    if (scope === 'folder' && body.folderId) {
+      conditions.push(`${s}.folder_id = ?`);
+      params.push(body.folderId);
+    } else if (scope === 'feed' && body.feedId) {
+      conditions.push(`${s}.feed_id = ?`);
+      params.push(body.feedId);
+    } else if (scope === 'saved') {
+      conditions.push(`COALESCE(${st}.is_saved, 0) = 1`);
+    } else if (scope === 'today') {
+      conditions.push(`${a}.published_at >= ?`);
+      params.push(twentyFourHoursAgo);
+    }
+    if (excludedFeedIds.length) {
+      conditions.push(`${a}.feed_id NOT IN (SELECT value FROM json_each(?))`);
+      params.push(JSON.stringify(excludedFeedIds));
+    }
+    if (body.savedOnly && scope !== 'saved') conditions.push(`COALESCE(${st}.is_saved, 0) = 1`);
+    if (search) {
+      conditions.push(`(${a}.title LIKE ? OR ${a}.summary LIKE ? OR ${a}.author LIKE ? OR ${f}.title LIKE ?)`);
+      params.push(...searchParams(search));
+    }
+    // 오래된 글은 이미 읽은 글로 세므로 안 읽은 기간의 글만 표시하면 된다. 글마다 돌면
+    // D1 쿼리 한도를 넘으므로 한 문장으로 처리한다.
+    conditions.push(`${a}.published_at >= ?`);
+    params.push(cutoff);
+    return { conditions, params };
+  };
+
+  const base = buildFilters();
+  const extraConditions: string[] = [];
+  const extraParams: unknown[] = [];
+
+  let edgeAnchor: { id: string; published_at: string; xId: string | null; side: '<' | '>' } | null = null;
   const edge = body.olderThan || body.newerThan;
   if (edge) {
-    const anchor = await c.env.DB.prepare('SELECT a.published_at FROM articles a WHERE a.id = ? AND EXISTS(SELECT 1 FROM subscriptions s WHERE s.feed_id = a.feed_id AND s.user_id = ?)')
+    const anchor = await c.env.DB.prepare('SELECT a.id, a.published_at, a.guid, a.url FROM articles a WHERE a.id = ? AND EXISTS(SELECT 1 FROM subscriptions s WHERE s.feed_id = a.feed_id AND s.user_id = ?)')
       .bind(edge, user.id)
-      .first<{ published_at: string }>();
+      .first<{ id: string; published_at: string; guid: string; url: string }>();
     if (!anchor) return c.json({ error: t('아티클을 찾을 수 없습니다.', "Article not found.") }, 404);
     const side = body.olderThan ? '<' : '>';
-    conditions.push(`(a.published_at ${side} ? OR (a.published_at = ? AND a.id ${side} ?))`);
-    params.push(anchor.published_at, anchor.published_at, edge);
+    edgeAnchor = { id: anchor.id, published_at: anchor.published_at, xId: xStatusId(anchor.url, anchor.guid), side };
+    extraConditions.push(`(a.published_at ${side} ? OR (a.published_at = ? AND a.id ${side} ?))`);
+    extraParams.push(anchor.published_at, anchor.published_at, anchor.id);
+    if (edgeAnchor.xId) {
+      // 여러 X 계정이 재게시해 하나로 묶인 기준 글이면, 같은 묶음의 다른 재게시 글도 건드리지 않는다.
+      extraConditions.push(`NOT (a.guid = ? OR a.url LIKE ? OR a.url LIKE ? OR a.url LIKE ?)`);
+      extraParams.push(`x:${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}?%`, `%/status/${edgeAnchor.xId}#%`);
+    }
   }
 
-  // 오래된 글은 이미 읽은 글로 세므로 안 읽은 기간의 글만 표시하면 된다. 글마다 돌면
-  // D1 쿼리 한도를 넘으므로 한 문장으로 처리한다.
-  conditions.push('a.published_at >= ?');
-  params.push(unreadCutoff());
+  const now = new Date().toISOString();
   const res = await c.env.DB.prepare(
     `INSERT INTO article_states (user_id, article_id, is_read, read_at)
      SELECT s.user_id, a.id, 1, ?
@@ -1240,13 +1261,54 @@ app.post('/api/articles/mark-all-read', async (c) => {
      JOIN subscriptions s ON s.feed_id = a.feed_id
      JOIN feeds f ON f.id = a.feed_id
      LEFT JOIN article_states st ON st.article_id = a.id AND st.user_id = s.user_id
-     WHERE ${conditions.join(' AND ')} AND COALESCE(st.is_read, 0) = 0
+     WHERE ${[...base.conditions, ...extraConditions].join(' AND ')} AND COALESCE(st.is_read, 0) = 0
      ON CONFLICT(user_id, article_id) DO UPDATE SET is_read = 1, read_at = excluded.read_at`
   )
-    .bind(new Date().toISOString(), ...params)
+    .bind(now, ...base.params, ...extraParams)
     .run();
 
-  return c.json({ markedCount: Number(res.meta?.changes ?? 0) });
+  let markedCount = Number(res.meta?.changes ?? 0);
+
+  if (edgeAnchor) {
+    // 위/아래 읽음 범위에 들어온 X 글이 다른 계정의 재게시 글과 목록에서 하나로 묶여 있으면,
+    // 같은 범위 조건을 만족하는 형제 재게시 글까지 함께 읽음 처리해야 목록에 안 읽음으로 남지 않는다.
+    const inner = buildFilters('2');
+    const anchorGuardSql = edgeAnchor.xId
+      ? `NOT (a.guid = ? OR a.url LIKE ? OR a.url LIKE ? OR a.url LIKE ?)`
+      : `a.id != ?`;
+    const anchorGuardParams = edgeAnchor.xId
+      ? [`x:${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}?%`, `%/status/${edgeAnchor.xId}#%`]
+      : [edgeAnchor.id];
+
+    const siblingRes = await c.env.DB.prepare(
+      `INSERT INTO article_states (user_id, article_id, is_read, read_at)
+       SELECT s.user_id, a.id, 1, ?
+       FROM articles a
+       JOIN subscriptions s ON s.feed_id = a.feed_id
+       JOIN feeds f ON f.id = a.feed_id
+       LEFT JOIN article_states st ON st.article_id = a.id AND st.user_id = s.user_id
+       WHERE ${base.conditions.join(' AND ')}
+         AND COALESCE(st.is_read, 0) = 0
+         AND (a.guid LIKE 'x:%' OR a.url LIKE 'https://x.com/%/status/%')
+         AND ${anchorGuardSql}
+         AND EXISTS (
+           SELECT 1
+           FROM articles a2
+           JOIN subscriptions s2 ON s2.feed_id = a2.feed_id
+           JOIN feeds f2 ON f2.id = a2.feed_id
+           LEFT JOIN article_states st2 ON st2.article_id = a2.id AND st2.user_id = s2.user_id
+           WHERE ${inner.conditions.join(' AND ')}
+             AND (a2.published_at ${edgeAnchor.side} ? OR (a2.published_at = ? AND a2.id ${edgeAnchor.side} ?))
+             AND ((a.guid LIKE 'x:%' AND a2.guid = a.guid) OR (a.url LIKE 'https://x.com/%/status/%' AND a2.url = a.url))
+         )
+       ON CONFLICT(user_id, article_id) DO UPDATE SET is_read = 1, read_at = excluded.read_at`
+    )
+      .bind(now, ...base.params, ...anchorGuardParams, ...inner.params, edgeAnchor.published_at, edgeAnchor.published_at, edgeAnchor.id)
+      .run();
+    markedCount += Number(siblingRes.meta?.changes ?? 0);
+  }
+
+  return c.json({ markedCount });
 });
 
 // 구독한 모든 언론사에 대해 글을 열 때 리더 보기와 관계없이 실행한다.

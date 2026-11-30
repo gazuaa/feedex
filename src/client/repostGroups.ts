@@ -1,4 +1,5 @@
 import type { ArticleItem } from './api';
+import { xStatusId } from '../shared/xFeed';
 import { xFeedAccount } from './xTimeline';
 
 /*
@@ -7,8 +8,8 @@ import { xFeedAccount } from './xTimeline';
  */
 
 /** 원글을 가리키는 열쇠. 재게시 글의 주소는 원글 주소(x.com/작성자/status/번호)다. X 글이 아니면 null. */
-export function repostKey(article: Pick<ArticleItem, 'url'>): string | null {
-  const id = /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[a-z\d_]{1,15}\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(article.url || '')?.[1];
+export function repostKey(article: Pick<ArticleItem, 'url'> & { guid?: string }): string | null {
+  const id = xStatusId(article.url, article.guid);
   return id ? `x:${id}` : null;
 }
 

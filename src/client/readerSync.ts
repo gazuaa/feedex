@@ -60,7 +60,7 @@ export class ReaderSync {
     const cached = this.cache.peek<ArticlePage>(articlePageKey(query));
     return this.usable(cached, query) ? cached : undefined;
   }
-  async page(query: URLSearchParams, current: () => boolean, pending: () => Promise<unknown>): Promise<ArticlePage | undefined> {
+  async page(query: URLSearchParams, current: () => boolean, pending: () => Promise<unknown>, attempt = 0): Promise<ArticlePage | undefined> {
     const key = articlePageKey(query);
     const cached = await this.cache.get<ArticlePage>(key);
     if (this.usable(cached, query)) return cached;
@@ -68,7 +68,10 @@ export class ReaderSync {
     if (!current() || !this.cache.active) return;
     const revision = this.cache.revision, epoch = this.cache.epoch;
     const page = await this.cache.request(key, () => this.request<ArticlePage>(`/api/articles?${query}`));
-    if (!current() || !this.cache.active || revision !== this.cache.revision || epoch !== this.cache.epoch) return;
+    if (!current() || !this.cache.active) return;
+    if (revision !== this.cache.revision || epoch !== this.cache.epoch) {
+      return attempt < 2 ? this.page(query, current, pending, attempt + 1) : undefined;
+    }
     const fresh = { ...page, syncEpoch: epoch };
     this.cache.put(key, fresh);
     return fresh;

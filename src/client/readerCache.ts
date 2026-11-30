@@ -99,6 +99,12 @@ export function updateSubscription<T extends BootstrapResponse['subscriptions'][
 }
 export const articlePageKey = (query: URLSearchParams) => { const sorted = new URLSearchParams(query); sorted.sort(); return `articles?${sorted}`; };
 
+// 목록 순서·필터·개수에 영향을 주는 필드만 동기화 세대(revision)를 올린다.
+// 본문·썸네일 같은 사후 보강은 진행 중인 목록 동기화를 취소시키지 않는다.
+const LIST_AFFECTING_FIELDS = new Set<string>([
+  'is_read', 'is_saved', 'published_at', 'feed_id', 'folder_id', 'title', 'summary', 'author', 'feed_title',
+]);
+
 export class ReaderCache {
   private entries = new Map<string, Snapshot>();
   private writes: Promise<unknown> = Promise.resolve();
@@ -195,14 +201,32 @@ export class ReaderCache {
   /** 여러 글을 한 번에 고친다. 목록 하나는 한 번만 다시 저장한다. */
   updateMany(changes: ReadonlyMap<string, Partial<ArticleItem>>) {
     if (!changes.size) return;
-    for (const [id, fields] of changes) { const previous = this.overrides.get(id); if (previous) this.overrides.set(id, { ...previous, ...fields }); }
-    this.revision++;
+    let affectsList = false;
+    for (const [id, fields] of changes) {
+      if (Object.keys(fields).some((key) => LIST_AFFECTING_FIELDS.has(key))) affectsList = true;
+      const previous = this.overrides.get(id);
+      if (previous) this.overrides.set(id, { ...previous, ...fields });
+    }
+    if (affectsList) this.revision++;
     for (const [key, snapshot] of [...this.entries]) {
       if (key.startsWith('articles?')) {
         const data = snapshot.data as ArticlePage;
         if (!data.articles.some((article) => changes.has(article.id))) continue;
         this.put(key, { ...data, articles: data.articles.map((article) => changes.has(article.id) ? { ...article, ...changes.get(article.id) } : article) });
       }
+    }
+  }
+  /** 모두 읽음 등 일괄 변경 직후 낡은 목록 캐시와 이전 덮어쓰기(override)를 무효화한다. */
+  markListsStale(keepOverrideIds?: ReadonlySet<string>) {
+    if (this.closed) return;
+    this.revision++;
+    for (const id of [...this.overrides.keys()]) {
+      if (!keepOverrideIds?.has(id)) this.overrides.delete(id);
+    }
+    for (const [key, snapshot] of [...this.entries]) {
+      if (!key.startsWith('articles?')) continue;
+      const data = snapshot.data as ArticlePage;
+      if (!data.needsRefresh) this.put(key, { ...data, needsRefresh: true });
     }
   }
   updateBootstrap(update: (data: BootstrapResponse) => BootstrapResponse) {

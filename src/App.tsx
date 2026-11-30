@@ -55,6 +55,7 @@ import { PullRefreshIndicator } from './components/PullRefreshIndicator';
 import { suppressScrollRead, useScrollRead } from './client/scrollRead';
 import { readRowsExpired, UnreadSession } from './client/unreadSession';
 import { groupReposts, withoutReposters } from './client/repostGroups';
+import { collectMarkAllReadIds, shouldRefreshAfterMarkAllRead, type MarkAllReadTarget } from './client/markAllRead';
 import { useSyncStatus } from './client/syncStatus';
 import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
@@ -268,20 +269,7 @@ export const App: React.FC = () => {
     setSelectedArticleId(null);
     setTranslateArticleId(null);
   }, []);
-  const [markReadTarget, setMarkReadTarget] = useState<{
-    scope: ScopeType;
-    folderId: string | null;
-    feedId: string | null;
-    name: string;
-    // 목록의 검색어와 저장 필터. 목록에 보이는 글만 읽음 처리하기 위해 둔다.
-    search: string;
-    excludedFeedIds?: string[];
-    savedOnly: boolean;
-    // Q / W: 열린 글 위나 아래의 글만 처리한다. `older`는 그쪽이 시간상 더 오래된 쪽인지를 뜻한다.
-    edge?: { articleId: string; side: 'above' | 'below'; older: boolean };
-    // 키보드로 열었으므로 Enter로 확인한다.
-    keyboard?: boolean;
-  } | null>(null);
+  const [markReadTarget, setMarkReadTarget] = useState<MarkAllReadTarget | null>(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const markingAllReadRef = useRef(false);
   const [markReadError, setMarkReadError] = useState<string | null>(null);
@@ -455,10 +443,12 @@ export const App: React.FC = () => {
       });
   }, []);
 
-  const fetchBootstrap = useCallback((): Promise<void> => {
+  const fetchBootstrap = useCallback((options: { fresh?: boolean; publish?: boolean } = {}): Promise<void> => {
     const cache = readerCache;
     if (!cache?.active || !readerSync || activeCache.current !== cache) return Promise.resolve();
-    if (bootstrapFlight.current?.cache === cache) return bootstrapFlight.current.promise;
+    const { fresh = false, publish = true } = options;
+    const existing = bootstrapFlight.current?.cache === cache ? bootstrapFlight.current.promise : null;
+    if (existing && !fresh) return existing;
     const token = getStoredToken();
     const current = () => activeCache.current === cache && cache.active && getStoredToken() === token && token === authenticatedToken.current;
     const apply = (data: BootstrapResponse) => {
@@ -475,6 +465,8 @@ export const App: React.FC = () => {
       setPreloadVersion((prev) => prev?.cache === cache && prev.version === version ? prev : { cache, version });
     };
     const run = async () => {
+      if (fresh && existing) await existing;
+      if (!current()) return;
       const cached = await cache.get<BootstrapResponse>('bootstrap');
       if (cached && current()) apply(cached);
       const result = await readerSync.check(current, () => Promise.allSettled([...stateWrites.current.values()]));
@@ -482,7 +474,7 @@ export const App: React.FC = () => {
       if (result.reset) articleReset.current++;
       if (result.bootstrap) apply(result.bootstrap);
       if (result.delta && result.changed) applySyncedChanges.current(result.delta);
-      if (result.changed && document.visibilityState === 'visible') void publishSyncedPage.current(true);
+      if (publish && result.changed && document.visibilityState === 'visible') void publishSyncedPage.current(true);
     };
     const promise = run().catch(() => {}).finally(() => {
       if (current()) setLoadingBootstrap(false);
@@ -1202,7 +1194,7 @@ export const App: React.FC = () => {
 
   const refreshFollowUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(refreshFollowUp.current), []);
-  // quiet면 안내 없이 아이콘만 돌린다. 사용자가 누르지 않은 새로고침에 쓴다.
+  // quiet면 안내 없이 아이콘만 돌리고 읽던 스크롤 자리를 유지한다. 사용자가 누르지 않은 새로고침에 쓴다.
   const refreshFeeds = useCallback(async (quiet = false) => {
     if (refreshingFeedsRef.current || !readerCache?.active) return;
     refreshingFeedsRef.current = true;
@@ -1210,12 +1202,14 @@ export const App: React.FC = () => {
       ? { cache: readerCache, query: buildArticleQuery().toString() }
       : null;
     clearTimeout(refreshFollowUp.current);
-    releaseReadRows();
-    pendingScroll.current = 0; forgetListAnchor();
-    if (!quiet) setRefreshingFeeds(true);
-    // 위쪽의 읽은 행은 새로고침하면 목록에서 빠지므로 맨 위부터 다시 시작한다.
-    suppressScrollRead(articleListRef.current);
-    articleListRef.current?.scrollTo({ top: 0 });
+    if (!quiet) {
+      releaseReadRows();
+      pendingScroll.current = 0; forgetListAnchor();
+      setRefreshingFeeds(true);
+      // 위쪽의 읽은 행은 새로고침하면 목록에서 빠지므로 맨 위부터 다시 시작한다.
+      suppressScrollRead(articleListRef.current);
+      articleListRef.current?.scrollTo({ top: 0 });
+    }
     let counts: Promise<unknown> = Promise.resolve();
     try {
       const [{ pendingFeeds }] = await Promise.all([
@@ -1230,8 +1224,8 @@ export const App: React.FC = () => {
       ]);
       readerCache?.touch();
       // 목록은 금방 오지만 피드별 개수는 더 걸린다. 목록이 바뀌면 안내를 내리고 개수는 뒤에서 받는다.
-      counts = fetchBootstrap().catch(() => {});
-      await fetchArticles();
+      counts = fetchBootstrap({ fresh: true, publish: false }).catch(() => {});
+      await fetchArticles(quiet);
       if (scroll) setRefreshScroll(scroll);
       // 남은 피드는 서버가 뒤에서 받는다. 그 시간이 지나면 받은 글을 한 번 더 맞춘다.
       if (pendingFeeds) refreshFollowUp.current = setTimeout(() => { if (readerCache.active && document.visibilityState === 'visible') void syncInBackground(); }, REFRESH_FOLLOW_UP_MS);
@@ -1251,11 +1245,15 @@ export const App: React.FC = () => {
   /** 모두 읽음을 묻는다. side가 있으면 anchor 글(기본은 열린 글)보다 위나 아래만 읽음 처리한다. */
   const askMarkRead = (side?: 'above' | 'below', keyboard = false, anchor: ArticleItem | null | undefined = selectedArticle) => {
     setMarkReadError(null);
+    // X 재게시 묶음은 화면에 나온 대표 행 기준으로 위/아래를 잡아야 목록 순서와 일치한다.
+    const anchorRow = side && anchor
+      ? (listedArticles.find((row) => row.id === anchor.id || repostSiblings.current.get(row.id)?.includes(anchor.id)) ?? anchor)
+      : anchor;
     setMarkReadTarget({
       scope: activeScope, folderId: activeFolderId, feedId: activeFeedId,
       name: headerInfo.title, search: committedSearch.trim(), savedOnly: savedOnly && activeScope !== 'saved',
       excludedFeedIds: filterAllFeeds ? excludedFeedIds : undefined,
-      edge: side && anchor ? { articleId: anchor.id, side, older: (side === 'below') === (articleSort === 'newest') } : undefined,
+      edge: side && anchorRow ? { articleId: anchorRow.id, side, older: (side === 'below') === (articleSort === 'newest') } : undefined,
       keyboard,
     });
   };
@@ -1265,33 +1263,122 @@ export const App: React.FC = () => {
   markReadShortcut.current = (side) => askMarkRead(side, true);
 
   const confirmMarkAllRead = async () => {
-    if (!markReadTarget || markingAllReadRef.current) return;
+    const target = markReadTarget;
+    if (!target || markingAllReadRef.current) return;
     markingAllReadRef.current = true;
     setMarkingAllRead(true);
     setMarkReadError(null);
-    readerCache?.touch();
+    const cache = readerCache;
+    const token = authenticatedToken.current;
+    const current = () => Boolean(cache?.active && activeCache.current === cache && getStoredToken() === token);
+    cache?.touch();
     try {
+      // 진행 중인 개별 읽음/저장 쓰기를 먼저 끝내 모두 읽음과 상태가 엇갈리지 않게 한다.
+      await Promise.allSettled([...stateWrites.current.values()]);
+      if (!current()) return;
       await apiRequest('/api/articles/mark-all-read', {
         method: 'POST',
         body: JSON.stringify({
-          scope: markReadTarget.scope,
-          folderId: markReadTarget.folderId,
-          feedId: markReadTarget.feedId,
-          search: markReadTarget.search || undefined,
-          excludedFeedIds: markReadTarget.excludedFeedIds,
-          savedOnly: markReadTarget.savedOnly || undefined,
-          [markReadTarget.edge?.older ? 'olderThan' : 'newerThan']: markReadTarget.edge?.articleId,
+          scope: target.scope,
+          folderId: target.folderId,
+          feedId: target.feedId,
+          search: target.search || undefined,
+          excludedFeedIds: target.excludedFeedIds,
+          savedOnly: target.savedOnly || undefined,
+          ...(target.edge ? { [target.edge.older ? 'olderThan' : 'newerThan']: target.edge.articleId } : {}),
         }),
       });
-      readerCache?.touch();
-      // 방금 읽은 글이 목록에서 바로 빠지게 한다.
-      releaseReadRows();
-      await Promise.all([fetchBootstrap(), fetchArticles()]);
+      if (!current()) return;
+
+      suppressScrollRead(articleListRef.current);
+
+      const anchor = target.edge ? (articleCache.current.get(target.edge.articleId) ?? articles.find((row) => row.id === target.edge?.articleId) ?? null) : null;
+      const folderFeedIds = new Set(target.folderId ? subscriptions.filter((sub) => sub.folder_id === target.folderId).map((sub) => sub.feed_id) : []);
+      const pool = new Map<string, ArticleItem>();
+      for (const row of articleCache.current.values()) if (row?.id) pool.set(row.id, row);
+      for (const row of articles) if (row?.id) pool.set(row.id, row);
+      const markedIds = collectMarkAllReadIds(pool.values(), target, anchor, folderFeedIds);
+
+      const newlyRead: ArticleItem[] = [];
+      for (const id of markedIds) {
+        const prev = pool.get(id);
+        if (!prev || prev.is_read) continue;
+        newlyRead.push(prev);
+        articleCache.current.set(id, { ...prev, is_read: true });
+        unreadSessions.forEach((session) => session.patch(id, { is_read: true }));
+      }
+      if (!target.edge) {
+        releaseReadRows();
+      } else {
+        for (const id of markedIds) unreadSessions.forEach((session) => session.remove(id));
+      }
+      setRestoredArticle((prev) => prev && markedIds.has(prev.id) ? { ...prev, is_read: true } : prev);
+      setArticles((prev) => {
+        const next = prev.map((row) => markedIds.has(row.id) ? { ...row, is_read: true } : row);
+        if (unreadOnly && !savedOnly && activeScope !== 'saved') {
+          return next.filter((row) => !markedIds.has(row.id) || (target.edge && row.id === selectedArticleId));
+        }
+        return next;
+      });
+
+      const canZeroUnread = !target.edge && !target.search.trim() && !target.savedOnly && target.scope !== 'saved' && target.scope !== 'today';
+      const clearedFeedIds = canZeroUnread ? (() => {
+        if (target.scope === 'feed' && target.feedId) return new Set([target.feedId]);
+        if (target.scope === 'folder' && target.folderId) return folderFeedIds;
+        const excluded = new Set(target.excludedFeedIds ?? []);
+        return new Set(subscriptions.filter((sub) => !excluded.has(sub.feed_id)).map((sub) => sub.feed_id));
+      })() : null;
+
+      if (clearedFeedIds) {
+        const now = Date.now();
+        const newlyToday = newlyRead.filter((article) => now - Date.parse(article.published_at) <= 86_400_000).length;
+        let nextTotalUnread = 0;
+        setSubscriptions((prev) => prev.map((sub) => {
+          const nextSub = clearedFeedIds.has(sub.feed_id) ? { ...sub, unread_count: 0 } : sub;
+          nextTotalUnread += nextSub.unread_count;
+          return nextSub;
+        }));
+        const allCleared = target.scope === 'all' && !(target.excludedFeedIds?.length);
+        setCounts((prev) => ({
+          ...prev,
+          totalUnread: nextTotalUnread,
+          todayCount: allCleared ? 0 : Math.min(nextTotalUnread, Math.max(0, prev.todayCount - newlyToday)),
+        }));
+        cache?.updateBootstrap((data) => {
+          let totalUnread = 0;
+          const nextSubs = data.subscriptions.map((sub) => {
+            const nextSub = clearedFeedIds.has(sub.feed_id) ? { ...sub, unread_count: 0 } : sub;
+            totalUnread += nextSub.unread_count;
+            return nextSub;
+          });
+          return {
+            ...data,
+            subscriptions: nextSubs,
+            counts: {
+              ...data.counts,
+              totalUnread,
+              todayCount: allCleared ? 0 : Math.min(totalUnread, Math.max(0, data.counts.todayCount - newlyToday)),
+            },
+          };
+        });
+      } else if (newlyRead.length > 0) {
+        const now = Date.now();
+        setCounts((prev) => newlyRead.reduce((acc, article) => updateCounts(acc, article, { ...article, is_read: true }, now), prev));
+        setSubscriptions((prev) => newlyRead.reduce((subs, article) => subs.map((sub) => updateSubscription(sub, article, { ...article, is_read: true }, now)), prev));
+      }
+
+      cache?.markListsStale(new Set(stateWrites.current.keys()));
       setMarkReadTarget(null);
       // 휴대폰에서 빈 목록만 남으면 보관함으로 돌아가 다음 폴더를 고르게 한다.
-      if (isMobile && emptiesUnreadList(markReadTarget, unreadOnly, savedOnly)) setMobileSidebarOpen(true);
-      // 다 읽었으니 새 글이 있는지 바로 확인한다. 누른 적 없는 새로고침이라 안내는 띄우지 않는다.
-      void showSync(refreshFeeds(true));
+      if (isMobile && emptiesUnreadList(target, unreadOnly, savedOnly)) setMobileSidebarOpen(true);
+
+      const refreshAfter = shouldRefreshAfterMarkAllRead(target, { scope: activeScope, folderId: activeFolderId, feedId: activeFeedId });
+      void showSync((async () => {
+        await fetchBootstrap({ fresh: true, publish: false });
+        if (!current()) return;
+        await fetchArticles(Boolean(target.edge));
+        if (refreshAfter && current()) await refreshFeeds(true);
+      })()).catch(() => {});
     } catch {
       setMarkReadError(t('읽음 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', "Could not mark articles as read. Try again in a moment."));
     } finally {
@@ -1752,7 +1839,7 @@ export const App: React.FC = () => {
         opensOriginalFromList(article) && { id: 'open-in-app', label: t('앱에서 열기', "Open in FeedEx"), run: () => { saveDirect(article.feed_id, false); handleSelectArticle(latest(), 'in-app'); } },
       );
       // 목록에서 이 글보다 위나 아래의 글을 한 번에 읽음 처리한다(확인을 받는다).
-      const at = listedArticles.findIndex((row) => row.id === article.id);
+      const at = listedArticles.findIndex((row) => row.id === article.id || repostSiblings.current.get(row.id)?.includes(article.id));
       if (at >= 0) group(
         at > 0 && { id: 'read-above', label: t('위 글 모두 읽음', "Mark all above as read"), run: () => askMarkRead('above', false, latest()) },
         (at < listedArticles.length - 1 || hasMoreArticles) && { id: 'read-below', label: t('아래 글 모두 읽음', "Mark all below as read"), run: () => askMarkRead('below', false, latest()) },
