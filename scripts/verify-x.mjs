@@ -468,6 +468,9 @@ try {
     // 목록의 인용 글 상자는 링크가 아니다. 누르면 글 줄을 눌렀을 때처럼 이 글이 먼저 열린다. 인용한 글쓴이 사진 자리가 있다.
     const quotedRow = renderToStaticMarkup(React.createElement(XTimeline, { articles: [{ ...base, id: 'q1', title: '> hermes migrate grok-bot', url: 'https://x.com/NousResearch/status/2117326444669857941', content_html: '<p>hermes</p><hr/><blockquote><b>Elon Musk (@elonmusk)</b><p><p>The cost of serving Grok Bot</p></p><footer>— <cite><a href="https://x.com/elonmusk/status/2116992258520064397">https://x.com/elonmusk/status/2116992258520064397</a></cite></footer></blockquote>' }], selectedArticleId: null, onSelectArticle() {}, isDark: false, listRef: { current: null } }));
     assert.doesNotMatch(quotedRow, /href="https:\/\/x\.com\/elonmusk\/status\/2116992258520064397"/);
+    // 데스크톱처럼 X 글 열기를 넘겨도, 목록의 인용 상자는 인용된 글로 바로 가지 않고 이 글을 연다(사용자 요청).
+    const desktopQuotedRow = renderToStaticMarkup(React.createElement(XTimeline, { articles: [{ ...base, id: 'q1', title: '> hermes migrate grok-bot', url: 'https://x.com/NousResearch/status/2117326444669857941', content_html: '<p>hermes</p><hr/><blockquote><b>Elon Musk (@elonmusk)</b><p><p>The cost of serving Grok Bot</p></p><footer>— <cite><a href="https://x.com/elonmusk/status/2116992258520064397">https://x.com/elonmusk/status/2116992258520064397</a></cite></footer></blockquote>' }], selectedArticleId: null, onSelectArticle() {}, onOpenXPost() {}, isDark: false, listRef: { current: null } }));
+    assert.doesNotMatch(desktopQuotedRow, /href="https:\/\/x\.com\/elonmusk\/status\/2116992258520064397"/, 'a quote in the list opens the post first, not the quoted post');
     assert.match(quotedRow, /h-5 w-5[^"]*"[^>]*>E<\/span><span class="truncate font-bold[^"]*">Elon Musk/);
   } finally { globalThis.DOMParser = previous; }
   const { fetchAndParseFeed } = await vite.ssrLoadModule('/src/server/rssParser.ts');

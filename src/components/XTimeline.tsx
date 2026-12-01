@@ -68,8 +68,6 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
     : isDark ? 'text-slate-100' : 'text-slate-900';
   const stop = (event: React.MouseEvent) => event.stopPropagation();
   const quote = post.quote;
-  const quoteUrl = onOpenXPost && quote && isXStatusUrl(quote.href) && xStatusId(quote.href) !== xStatusId(article.url) ? quote.href : null;
-  const QuoteBox = quoteUrl ? 'a' : 'div';
   return <article
     data-article-id={article.id}
     data-article-read={article.is_read}
@@ -110,12 +108,13 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
         {post.card.image && brokenCard !== post.card.image && !failedCardImages.has(post.card.image) && <img src={post.card.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { failedCardImages.add(post.card!.image!); setBrokenCard(post.card!.image); (e.currentTarget as HTMLElement).style.display = 'none'; refreshExpiredImage(post.card!.image!); }} className="aspect-[1.91/1] w-full object-cover" />}
         <span className="block px-3 py-2"><span className="block truncate text-[13px] text-slate-500">{hostOf(post.card.href)}</span><span className={`block truncate text-[15px] ${strong}`}>{post.card.title}</span></span>
       </a>}
-      {quote && <QuoteBox {...(quoteUrl ? { href: quoteUrl, onClick: (event: React.MouseEvent) => { event.preventDefault(); stop(event); onOpenXPost?.(article, quoteUrl); }, 'aria-label': t('인용 글 열기', 'Open quoted post') } : {})} className={`mt-3 block w-full rounded-2xl border px-3 py-2.5 text-left ${line}`}>
+      {/* 목록에서 인용 글을 누르면 먼저 이 글을 연다(사용자 요청). 인용한 글은 열린 글 안에서 누르면 보인다. */}
+      {quote && <div className={`mt-3 block w-full rounded-2xl border px-3 py-2.5 text-left ${line}`}>
         <span className="flex min-w-0 items-center gap-1 text-[15px]"><Avatar post={{ name: quote.name, handle: quote.handle, avatar: avatarOf(quote.handle) || null }} isDark={isDark} size="mini" /><span className={`truncate font-bold ${strong}`}>{quote.name}</span>{quote.handle && <span className="truncate text-slate-500">@{quote.handle}</span>}</span>
         {/* block을 함께 주면 줄 수 제한(line-clamp)의 표시 방식을 덮어 긴 인용 글이 다 펼쳐진다. */}
         {quote.text && <span className={`mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-5 line-clamp-6 ${strong}`}>{quote.text}</span>}
         <MediaGrid media={quote.media || []} line={line} compact onImageError={refreshExpiredImage} />
-      </QuoteBox>}
+      </div>}
     </div>
   </article>;
 }
