@@ -939,6 +939,7 @@ html.dark .feedex-share-editor-head button { color: #34d399; }
 .feedex-share-grip { flex: 0 0 auto; padding: 10px 8px; color: var(--feedex-muted); cursor: grab; touch-action: none; }
 /* 편집 아이콘은 메뉴 항목처럼 보이지 않게 작게 둔다. 컴퓨터 공유 창에서는 맨 아래 오른쪽, 휴대폰 메뉴에서는 상자 바깥 위 오른쪽에 띄운다. */
 /* 데스크톱 공유 창: 공유할 글 미리보기와 동그란 아이콘 칸(한 줄 4칸). 휴대폰 메뉴와 같은 항목·순서를 쓴다. */
+.feedex-desktop-share-menu:focus { outline: none; }
 .feedex-share-head-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; color: var(--feedex-muted); }
 .feedex-share-head-icon:is(:hover, :focus-visible) { background: #10b9811a; color: #10b981; }
 .feedex-share-preview { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid #94a3b833; border-radius: 12px; background: #94a3b814; }

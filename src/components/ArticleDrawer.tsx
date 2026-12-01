@@ -409,6 +409,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     const dialog = shareDialogRef.current;
     if (!shareDialogOpen || !dialog) return;
     dialog.showModal();
+    // showModal은 첫 버튼(편집 연필)에 포커스를 줘서 열자마자 연필에 테두리가 켜졌다. 창 자체에 포커스를 둔다.
+    dialog.focus();
     return () => { dialog.close(); };
   }, [shareDialogOpen]);
   const [mobileMenu, setMobileMenu] = useState<'tools' | 'assist' | 'share' | null>(null);
@@ -1698,7 +1700,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <button aria-label={t('번역 및 AI 요약', 'Translation and AI summary')} aria-expanded={mobileMenu === 'assist'} onClick={() => setMobileMenu('assist')}>{translating || summarizing ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}</button>
           </div>
         </nav>
-        {shareDialogOpen && <dialog ref={shareDialogRef} aria-label={t('공유 방법', 'Share options')} onCancel={(event) => { event.preventDefault(); closeShareDialog(); }}
+        {shareDialogOpen && <dialog ref={shareDialogRef} tabIndex={-1} aria-label={t('공유 방법', 'Share options')} onCancel={(event) => { event.preventDefault(); closeShareDialog(); }}
           onClick={(event) => { if (event.target === event.currentTarget) closeShareDialog(); }}
           className={`feedex-desktop-share-menu fixed inset-0 m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border text-sm shadow-2xl backdrop:bg-black/45 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}>
           <div className="p-5">
