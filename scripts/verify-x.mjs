@@ -11,10 +11,10 @@ try {
   {
   // 스트리밍을 기본 지원하지 않는 브라우저도 재생기를 클릭한 뒤 기기에서 직접 붙인다.
   const events = {}, mediaEvents = {}, loaded = [];
-  const button = { hidden: false, disabled: false, textContent: '', addEventListener: (name, handler) => { events[name] = handler; } };
+  const button = { hidden: false, disabled: false, textContent: '', addEventListener: (name, handler) => { events[name] = handler; }, click: () => events.click() };
   const box = { dataset: {}, querySelector: () => button };
   let playCount = 0, attached = null, destroyed = false;
-  const video = { dataset: { hlsSrc: 'https://video.twimg.com/vid/movie.m3u8' }, parentElement: box, canPlayType: () => '', play: async () => { playCount++; }, addEventListener: (name, handler) => { mediaEvents[name] = handler; } };
+  const video = { dataset: { hlsSrc: 'https://video.twimg.com/vid/movie.m3u8' }, parentElement: box, controls: true, style: {}, canPlayType: () => '', play: async () => { playCount++; }, addEventListener: (name, handler) => { mediaEvents[name] = handler; } };
   class Hls {
     static Events = { ERROR: 'error', MANIFEST_PARSED: 'manifest' };
     static isSupported = () => true;
@@ -26,10 +26,15 @@ try {
   const document = { documentElement: { lang: 'en' }, currentScript: { dataset: { hls: 'https://sfeed.test/assets/hls.js' } }, querySelectorAll: () => [video], createElement: () => ({}), head: { append: (script) => queueMicrotask(() => script.onload()) } };
   runInNewContext(readFileSync('src/client/xFramePlayer.js', 'utf8'), { document, window: { Hls }, addEventListener: (_, handler) => handler(), Promise, Error });
   assert.deepEqual(loaded, [], '재생을 누르기 전에는 영상 데이터를 미리 받지 않는다.');
-  await events.click(); assert.equal(attached, video); assert.deepEqual(loaded, [video.dataset.hlsSrc]);
+  // 시작 전에는 기본 조작을 숨기고, 가운데 버튼이 아닌 영상 화면을 눌러도 한 번에 재생을 시작한다.
+  assert.equal(video.controls, false, '시작 전에는 빈 영상의 기본 조작을 숨긴다.');
+  let prevented = false; mediaEvents.click({ preventDefault() { prevented = true; } }); await new Promise(setImmediate);
+  assert.equal(prevented, true); assert.equal(video.controls, true, '시작하면 기본 조작을 쓴다.');
+  assert.equal(attached, video); assert.deepEqual(loaded, [video.dataset.hlsSrc]);
   mediaEvents.manifest(); await Promise.resolve(); assert.equal(playCount, 1); assert.equal(button.hidden, true);
   mediaEvents.error(null, { fatal: true }); assert.equal(destroyed, true); assert.equal(button.hidden, false); assert.equal(box.dataset.failed, '1');
   assert.equal(button.textContent, 'Retry video');
+  assert.equal(video.controls, false, '실패하면 영상을 다시 눌러 재시도할 수 있다.');
   }
 
   {

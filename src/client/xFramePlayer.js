@@ -11,13 +11,19 @@
   addEventListener('DOMContentLoaded', () => {
     for (const video of document.querySelectorAll('video[data-hls-src]')) {
       const box = video.parentElement, button = box.querySelector('.video-play');
-      let player, loading = false;
-      const fail = () => { player?.destroy(); player = null; loading = false; button.hidden = false; button.disabled = false; button.textContent = t('동영상 다시 재생', 'Retry video'); box.dataset.failed = '1'; };
+      let player, loading = false, started = false;
+      // 시작 전에는 기본 조작을 숨긴다. 영상 주소를 넣기 전이라, 기본 조작으로 누르면 아무것도 재생되지 않았다.
+      // 영상 어디를 눌러도 가운데 재생 버튼과 같이 시작한다. 시작한 뒤에는 기본 조작을 쓴다.
+      video.controls = false;
+      video.style.cursor = 'pointer';
+      video.addEventListener('click', (event) => { if (started && video.controls) return; event.preventDefault(); if (!button.disabled) button.click(); });
+      const fail = () => { player?.destroy(); player = null; loading = false; started = false; video.controls = false; video.style.cursor = 'pointer'; button.hidden = false; button.disabled = false; button.textContent = t('동영상 다시 재생', 'Retry video'); box.dataset.failed = '1'; };
       button.addEventListener('click', async () => {
         if (loading) return;
         const source = video.dataset.hlsSrc;
         if (!/^https:\/\/video\.twimg\.com\//.test(source)) return;
         if (player) { button.hidden = true; video.play().catch(fail); return; }
+        started = true; video.controls = true; video.style.cursor = '';
         loading = true; button.disabled = true; button.textContent = t('동영상 준비 중…', 'Loading video…'); delete box.dataset.failed;
         try {
           if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = source; button.hidden = true; await video.play(); }
