@@ -6,6 +6,7 @@ import { parseXPost, xTime, type XMedia, type XPost } from '../client/xTimeline'
 import { useXAvatars } from '../client/xAvatars';
 import { t } from '../shared/i18n';
 import { deferRows } from '../client/mobileScrollRecovery';
+import { isXStatusUrl, xStatusId } from '../shared/xFeed';
 
 // 만료된 X 카드 이미지(pbs.twimg.com/card_img/...)는 글마다 한 번만 미러에서 새 주소를 받아온다.
 const refreshedCards = new Set<string>();
@@ -15,6 +16,7 @@ interface Props {
   articles: ArticleItem[];
   selectedArticleId: string | null;
   onSelectArticle: (article: ArticleItem) => void;
+  onOpenXPost?: (article: ArticleItem, url: string) => void;
   onUpdateArticleFields?: (id: string, fields: Partial<ArticleItem>) => void;
   isDark: boolean;
   retainReadRows?: boolean;
@@ -23,20 +25,20 @@ interface Props {
 }
 
 // X 폴더와 X 계정은 X 타임라인처럼 보여 준다. 글을 누르면 다른 목록처럼 리더에서 열린다.
-export function XTimeline({ articles, selectedArticleId, onSelectArticle, onUpdateArticleFields, isDark, retainReadRows, blockedArticleIds, listRef }: Props) {
+export function XTimeline({ articles, selectedArticleId, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, retainReadRows, blockedArticleIds, listRef }: Props) {
   // 인용한 글과 재게시한 글은 글쓴이가 구독 계정이 아닐 수 있어 프로필 사진을 따로 찾는다.
   const posts = useMemo(() => new Map(articles.map((article) => [article.id, parseXPost(article)])), [articles]);
   const tabStop = articles.some((article) => article.id === selectedArticleId) ? selectedArticleId : articles[0]?.id;
   const avatarOf = useXAvatars([...posts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle]));
   return <div ref={listRef} data-render-deferred={deferRows(articles.length) || undefined} className={`feedex-list-items feedex-x-timeline mx-auto w-full max-w-[600px] min-h-full sm:border-x ${isDark ? 'border-slate-800' : 'border-slate-200 bg-white'}`} data-retain-read={retainReadRows || undefined}>
-    {articles.map((article) => <XPostRow tabIndex={tabStop === article.id ? 0 : -1} blocked={Boolean(blockedArticleIds?.has(article.id))} key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={selectedArticleId === article.id} onSelectArticle={onSelectArticle} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />)}
+    {articles.map((article) => <XPostRow tabIndex={tabStop === article.id ? 0 : -1} blocked={Boolean(blockedArticleIds?.has(article.id))} key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={selectedArticleId === article.id} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />)}
   </div>;
 }
 
 // timeline은 X 폴더의 줄이다. 여러 피드가 섞인 목록에서는 그 목록의 모양에 맞춘다.
 // row는 매거진 목록의 구분선 줄, card는 카드 격자의 상자, plain은 제목 목록의 줄이다(구분선은 목록이 그린다).
 export type XRowVariant = 'timeline' | 'row' | 'card' | 'plain';
-export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onUpdateArticleFields, isDark, tabIndex = 0, variant = 'timeline' }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant } & Pick<Props, 'onSelectArticle' | 'onUpdateArticleFields' | 'isDark'>) {
+export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, tabIndex = 0, variant = 'timeline' }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant } & Pick<Props, 'onSelectArticle' | 'onOpenXPost' | 'onUpdateArticleFields' | 'isDark'>) {
   const [brokenCard, setBrokenCard] = useState<string | null>(null);
   // 여러 계정의 재게시를 하나로 묶은 행은 재게시한 사람을 모두 보여 준다.
   const repostedBy = article.reposters?.length ? article.reposters.join(', ') : post.repostedBy;
@@ -65,6 +67,9 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
     ? isDark ? 'text-slate-400' : 'text-slate-500'
     : isDark ? 'text-slate-100' : 'text-slate-900';
   const stop = (event: React.MouseEvent) => event.stopPropagation();
+  const quote = post.quote;
+  const quoteUrl = onOpenXPost && quote && isXStatusUrl(quote.href) && xStatusId(quote.href) !== xStatusId(article.url) ? quote.href : null;
+  const QuoteBox = quoteUrl ? 'a' : 'div';
   return <article
     data-article-id={article.id}
     data-article-read={article.is_read}
@@ -94,17 +99,23 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
       {post.replyTo && <p className="text-[15px] leading-5 text-slate-500">{t('', 'Replying to ')}<span className="text-sky-500">@{post.replyTo}</span>{t(' 님에게 보내는 답글', '')}</p>}
       {post.text && <p className={`feedex-x-text mt-0.5 whitespace-pre-wrap break-words leading-snug line-clamp-[14] ${strong}`}>{post.text}</p>}
       <MediaGrid media={post?.media || []} line={line} onImageError={refreshExpiredImage} />
-      {post.card && <a href={post.card.href} target="_blank" rel="noopener noreferrer" onClick={stop} className={`mt-3 block overflow-hidden rounded-2xl border ${line}`}>
+      {post.card && <a href={post.card.href} target="_blank" rel="noopener noreferrer" onClick={(event) => {
+        stop(event);
+        const url = event.currentTarget.href;
+        if (!onOpenXPost || !isXStatusUrl(url)) return;
+        event.preventDefault();
+        if (xStatusId(url) === xStatusId(article.url)) onSelectArticle(article);
+        else onOpenXPost(article, url);
+      }} className={`mt-3 block overflow-hidden rounded-2xl border ${line}`}>
         {post.card.image && brokenCard !== post.card.image && !failedCardImages.has(post.card.image) && <img src={post.card.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { failedCardImages.add(post.card!.image!); setBrokenCard(post.card!.image); (e.currentTarget as HTMLElement).style.display = 'none'; refreshExpiredImage(post.card!.image!); }} className="aspect-[1.91/1] w-full object-cover" />}
         <span className="block px-3 py-2"><span className="block truncate text-[13px] text-slate-500">{hostOf(post.card.href)}</span><span className={`block truncate text-[15px] ${strong}`}>{post.card.title}</span></span>
       </a>}
-      {/* 목록에서 인용 글을 누르면 먼저 이 글을 연다. 인용한 글은 열린 글 안에서 누르면 보인다. */}
-      {post.quote && <div className={`mt-3 block rounded-2xl border px-3 py-2.5 ${line}`}>
-        <span className="flex min-w-0 items-center gap-1 text-[15px]"><Avatar post={{ name: post.quote.name, handle: post.quote.handle, avatar: avatarOf(post.quote.handle) || null }} isDark={isDark} size="mini" /><span className={`truncate font-bold ${strong}`}>{post.quote.name}</span>{post.quote.handle && <span className="truncate text-slate-500">@{post.quote.handle}</span>}</span>
+      {quote && <QuoteBox {...(quoteUrl ? { href: quoteUrl, onClick: (event: React.MouseEvent) => { event.preventDefault(); stop(event); onOpenXPost?.(article, quoteUrl); }, 'aria-label': t('인용 글 열기', 'Open quoted post') } : {})} className={`mt-3 block w-full rounded-2xl border px-3 py-2.5 text-left ${line}`}>
+        <span className="flex min-w-0 items-center gap-1 text-[15px]"><Avatar post={{ name: quote.name, handle: quote.handle, avatar: avatarOf(quote.handle) || null }} isDark={isDark} size="mini" /><span className={`truncate font-bold ${strong}`}>{quote.name}</span>{quote.handle && <span className="truncate text-slate-500">@{quote.handle}</span>}</span>
         {/* block을 함께 주면 줄 수 제한(line-clamp)의 표시 방식을 덮어 긴 인용 글이 다 펼쳐진다. */}
-        {post.quote.text && <span className={`mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-5 line-clamp-6 ${strong}`}>{post.quote.text}</span>}
-        <MediaGrid media={post.quote.media || []} line={line} compact onImageError={refreshExpiredImage} />
-      </div>}
+        {quote.text && <span className={`mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-5 line-clamp-6 ${strong}`}>{quote.text}</span>}
+        <MediaGrid media={quote.media || []} line={line} compact onImageError={refreshExpiredImage} />
+      </QuoteBox>}
     </div>
   </article>;
 }

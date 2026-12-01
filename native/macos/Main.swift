@@ -23,7 +23,12 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
     private var popups: [UUID: ReaderWindow] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        updater = controller
+        // 실행할 때 한 번 확인한다. 이후 주기 확인은 Sparkle이 맡는다.
+        if controller.updater.automaticallyChecksForUpdates {
+            controller.updater.checkForUpdatesInBackground()
+        }
         notifications.onOpen = { [weak self] in
             self?.showMain()
             self?.main?.notificationOpened()

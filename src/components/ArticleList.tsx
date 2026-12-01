@@ -51,6 +51,7 @@ interface ArticleListProps {
   layout: LayoutMode;
   selectedArticleId: string | null;
   onSelectArticle: (article: ArticleItem) => void;
+  onOpenXPost?: (article: ArticleItem, url: string) => void;
   onToggleRead: (article: ArticleItem, e: React.MouseEvent) => void;
   onToggleSaved: (article: ArticleItem, e: React.MouseEvent) => void;
   onOpenDiscover: () => void;
@@ -71,6 +72,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
   layout,
   selectedArticleId,
   onSelectArticle,
+  onOpenXPost,
   onToggleRead,
   onToggleSaved,
   onOpenDiscover,
@@ -103,7 +105,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
   const avatarOf = useXAvatars([...xPosts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle]));
   const xRow = (article: ArticleItem, variant: XRowVariant) => {
     const post = xPosts.get(article.id);
-    return post ? <XPostRow key={article.id} variant={variant} tabIndex={rowProps(article).tabIndex} article={article} post={post} avatarOf={avatarOf} selected={selectedArticleId === article.id} blocked={Boolean(blockedArticleIds?.has(article.id))} onSelectArticle={onSelectArticle} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} /> : null;
+    return post ? <XPostRow key={article.id} variant={variant} tabIndex={rowProps(article).tabIndex} article={article} post={post} avatarOf={avatarOf} selected={selectedArticleId === article.id} blocked={Boolean(blockedArticleIds?.has(article.id))} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} /> : null;
   };
   useEffect(() => {
     if (!onPrepareArticle || !listRef.current || typeof IntersectionObserver === 'undefined') return;
@@ -176,7 +178,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
     );
   }
 
-  if (timeline) return <XTimeline blockedArticleIds={blockedArticleIds} articles={articles} selectedArticleId={selectedArticleId} onSelectArticle={onSelectArticle} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} retainReadRows={retainReadRows} listRef={listRef} />;
+  if (timeline) return <XTimeline blockedArticleIds={blockedArticleIds} articles={articles} selectedArticleId={selectedArticleId} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} retainReadRows={retainReadRows} listRef={listRef} />;
 
   // 1. 간단한 목록 보기 (Feedly 제목만 보기)
   if (layout === 'list') {

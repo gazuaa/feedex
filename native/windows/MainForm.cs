@@ -32,6 +32,7 @@ namespace FeedEx
         CoreWebView2Environment environment;
         string bootScript;
         bool ready;
+        bool updatesStarted;
         Uri shownArticle;
         bool articleStarting;
         ulong articleNavigation;
@@ -74,10 +75,14 @@ namespace FeedEx
             revealTimer.Tick += (sender, args) => Reveal();
             updateTimer.Tick += (sender, args) =>
             {
-                updateTimer.Stop();
-                // 지난 업데이트가 남긴 예전 파일은 예전 실행이 끝난 뒤에 지운다.
-                Updater.CleanUp(updates.AppFolder);
-                if (DateTime.UtcNow - settings.LastUpdateCheck > TimeSpan.FromDays(1)) _ = Updates.Check(updates, true);
+                if (!updatesStarted)
+                {
+                    updatesStarted = true;
+                    updateTimer.Interval = 60000;
+                    // 지난 업데이트가 남긴 예전 파일은 예전 실행이 끝난 뒤에 지운다.
+                    Updater.CleanUp(updates.AppFolder);
+                }
+                _ = Updates.CheckAutomatically(updates);
             };
             updates = new UpdateContext
             {
@@ -309,6 +314,7 @@ namespace FeedEx
         {
             base.OnActivated(e);
             if (ready) _ = app.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new Event('feedex-notification-permission'));");
+            if (updatesStarted) _ = Updates.CheckAutomatically(updates);
         }
 
         // 원문 화면

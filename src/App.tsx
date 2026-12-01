@@ -40,6 +40,7 @@ import { useMobileNavigation } from './client/navigation';
 import { useMobileScrollRecovery } from './client/mobileScrollRecovery';
 import { useStatusBarTap } from './client/statusBarTap';
 import { mobileOriginalArticle, opensOriginalSeparately, originalArticleUrl } from './client/originalWindow';
+import { installPlatform } from './client/pwa';
 import { NativeHandoff } from './components/NativeHandoff';
 import { inNativeApp, inNativeSignInWindow, nativeBridge } from './client/nativeApp';
 import { openInDeepL } from './client/deeplWeb';
@@ -59,7 +60,7 @@ import { collectMarkAllReadIds, shouldRefreshAfterMarkAllRead, type MarkAllReadT
 import { useSyncStatus } from './client/syncStatus';
 import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
-import { isXProfileFeed, isXStatusUrl, xProfile } from './shared/xFeed';
+import { isXProfileFeed, xProfile } from './shared/xFeed';
 import type { XQuoteHint } from './client/xPostFrame';
 import { xFolderIds, parseXPost } from './client/xTimeline';
 import { rememberXAvatars } from './client/xAvatars';
@@ -243,6 +244,8 @@ export const App: React.FC = () => {
   const [discoverOpen, setDiscoverOpen] = useState(() => discoverTab !== 'curated');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches);
   const isMobile = useMobileViewport();
+  const platform = installPlatform(navigator.userAgent, navigator.maxTouchPoints);
+  const desktopArticleLinks = inNativeApp() || platform === 'desktop' || platform === 'mac-safari';
   useMobileScrollRecovery(articleListRef, isMobile && Boolean(user) && !mobileSidebarOpen && !selectedArticleId, `${user?.id}:${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${searchQuery}:${articleSort}`);
   const chromeHidden = useScrollChrome(articleListRef, isMobile && Boolean(user) && !mobileSidebarOpen && !selectedArticleId, `${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${searchQuery}`);
   useStatusBarTap(articleListRef, isMobile && Boolean(user) && !mobileSidebarOpen && !selectedArticleId);
@@ -1004,12 +1007,12 @@ export const App: React.FC = () => {
     }
     readingOriginal.current = true;
     if (inNativeApp()) { nativeBridge()?.postMessage({ type: 'openExternal', url: url.href }); return true; }
-    const separate = !isMobile || opensOriginalSeparately();
+    const separate = desktopArticleLinks || opensOriginalSeparately();
     if (!separate) saveResumePoint(true);
     if (separate) window.open(url.href, '_blank', 'noopener,noreferrer');
     else window.location.assign(url.href);
     return true;
-  }, [handleUpdateArticleState, isMobile, saveResumePoint]);
+  }, [desktopArticleLinks, handleUpdateArticleState, saveResumePoint]);
 
   // 바로 열기는 이 기기에만 저장하므로, 바꿨을 때 다시 그리도록 버전을 둔다.
   const [, setDirectFeedsVersion] = useState(0);
@@ -1030,15 +1033,15 @@ export const App: React.FC = () => {
     if (key !== feedId && readFeedPreference(user.id, feedId).direct !== undefined) saveFeedPreference(user.id, feedId, { direct });
     setDirectFeedsVersion((value) => value + 1);
   };
-  /** 목록에서 누르면 앱 안에서 보지 않고 원문을 바로 여는 글인지. 바로 열기로 고른 피드와 '웹' 보기의 4Pillars 연구 글. */
+  /** 모바일 목록에서 원문을 바로 여는 글인지 판단한다. 데스크탑 목록은 앱에서 연다. */
   const opensOriginalFromList = useCallback((article: ArticleItem) => {
-    if (!user) return false;
+    if (!user || desktopArticleLinks) return false;
     const direct = readDirect(article.feed_id);
     // '앱에서 열기'로 끈 피드(false)는 4Pillars라도 앱 안에서 연다.
     if (direct !== undefined) return direct;
     return isMobile && !inNativeApp() && Boolean(mobileOriginalArticle(article.url))
       && feedViewPreference(user.id, article.feed_id, subscriptions.find(sub => sub.feed_id === article.feed_id)?.view_mode) === 'web';
-  }, [isMobile, readDirect, subscriptions, user]);
+  }, [desktopArticleLinks, isMobile, readDirect, subscriptions, user]);
 
   const handleSelectArticle = useCallback(
     (article: ArticleItem, openWith: 'default' | 'in-app' | 'translation' = 'default') => {
@@ -1062,7 +1065,7 @@ export const App: React.FC = () => {
     const match = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com)|[^/]+)\/([a-z\d_]{1,15})\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(rawUrl);
     if (!match) return;
     const url = `https://x.com/${match[1]}/status/${match[2]}`;
-    handleSelectArticle(article);
+    handleSelectArticle(article, 'in-app');
     const parsedQuote = parseXPost(article).quote;
     const samePost = (a?: string | null, b?: string | null) => Boolean(a && b && a.replace(/#.*$/, '').replace(/^https?:\/\/[^/]+/, 'https://x.com') === b.replace(/#.*$/, '').replace(/^https?:\/\/[^/]+/, 'https://x.com'));
     const matched = samePost(parsedQuote?.href, url) ? parsedQuote : null;
@@ -1175,6 +1178,7 @@ export const App: React.FC = () => {
   };
   const handleOpenDirectly = (article: ArticleItem) => {
     if (!user) return;
+    if (desktopArticleLinks) { openOriginalDirectly(article); return; }
     setDirectConfirm(article);
   };
   const confirmOpenDirectly = (always: boolean) => {
@@ -1964,7 +1968,8 @@ export const App: React.FC = () => {
               onUpdateArticleFields={handleUpdateArticleFields}
               viewMode={selectedViewMode}
               onChangeViewMode={(mode) => selectedArticle && handleChangeViewMode(selectedArticle.feed_id, mode)}
-              opensDirectly={Boolean(selectedArticle && readDirect(selectedArticle.feed_id))}
+              opensDirectly={!desktopArticleLinks && Boolean(selectedArticle && readDirect(selectedArticle.feed_id))}
+              originalOptions={!desktopArticleLinks}
               summarizeOnOpen={Boolean(selectedArticle && summarizeArticleId === selectedArticle.id)}
               onTranslateOnOpen={selectedArticle && translateArticleId === selectedArticle.id ? consumeTranslationRequest : undefined}
               onOpenDirectly={() => selectedArticle && handleOpenDirectly(selectedArticle)}
@@ -2036,6 +2041,7 @@ export const App: React.FC = () => {
               layout={layout}
               selectedArticleId={selectedArticleId}
               onSelectArticle={handleSelectArticle}
+              onOpenXPost={desktopArticleLinks ? handleOpenXPost : undefined}
               blockedArticleIds={blockedArticleIds}
               onToggleRead={handleToggleRead}
               onToggleSaved={handleToggleSaved}

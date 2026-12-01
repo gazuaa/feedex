@@ -215,6 +215,10 @@ try {
   assert.match(support, /new PipeAccessRule\(WindowsIdentity\.GetCurrent\(\)\.User, PipeAccessRights\.ReadWrite, AccessControlType\.Allow\)/, 'only this user can pass links to the running app');
   assert.match(read('DebugTools.cs'), /FEEDEX_DEBUG_DIR/);
   const updates = read('Updates.cs');
+  assert.match(form, /updateTimer\.Tick[\s\S]*?updateTimer\.Interval = 60000;[\s\S]*?Updates\.CheckAutomatically\(updates\)/);
+  assert.match(updates, /DateTime\.UtcNow >= nextAutomaticCheck \? Check\(context, true\)/);
+  assert.match(updates, /nextAutomaticCheck = DateTime\.UtcNow\.AddMinutes\(5\)/);
+  assert.match(updates, /nextAutomaticCheck = DateTime\.UtcNow\.AddHours\(1\)/);
   assert.ok(updates.indexOf('UpdateSignature.Verify(') < updates.indexOf('Updater.Download('), 'nothing is downloaded before the signature checks out');
   assert.ok(updates.indexOf('Updater.CheckVersion(') < updates.indexOf('Updater.Install('), 'the new app version is checked before files are replaced');
   assert.match(form, /if \(debug != null\)[\s\S]*?home\.Scheme == Uri\.UriSchemeHttp && \(home\.Host == "127\.0\.0\.1" \|\| home\.Host == "localhost"\)[\s\S]*?FEEDEX_DEBUG_UPDATE_KEY/, 'a test key is only used by the debug build against this computer');

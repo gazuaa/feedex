@@ -5,14 +5,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <title>feedex for Mac</title>
     <link>https://feedex.jyk.workers.dev/</link>
     <item>
-      <title>feedex 2.9</title>
-      <sparkle:version>11</sparkle:version>
-      <sparkle:shortVersionString>2.9</sparkle:shortVersionString>
+      <title>feedex 2.10</title>
+      <sparkle:version>12</sparkle:version>
+      <sparkle:shortVersionString>2.10</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://feedex.jyk.workers.dev/downloads/FeedEx-for-Mac-2.9.zip" length="1386747" type="application/octet-stream" sparkle:edSignature="AQ4BfTcxOXjAWli6ytJeNrilclfzUpRcI0UKB+qiPvl8/dH96AG1itd+sBYCj85rmladgnDnQ9D4fqtaKpsuCw=="></enclosure>
+      <enclosure url="https://feedex.jyk.workers.dev/downloads/FeedEx-for-Mac-2.10.zip" length="1387006" type="application/octet-stream" sparkle:edSignature="JKzxuD3QIihD6BalLUS3NfdJDgsquFilYYXpKPv+YjJWRO36Wah+f4xJ0uOqBt/BOHlXxeH/6dOnNJSFAQxSCg=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: rv5Tia93ns3bmRdEG0bf5hNpTTl7oAv+6C35W5ie9QrtwTU7b9o4yrzrqA+Xv93+jpMZvcML6IZCaZjC9mh6DA==
-length: 991
+edSignature: B7ZDqHy+QuNKIFOZKocGepJ0hT1O7PyJU99lRaYnQPqnVQkPf+sInFIkTxeqSfeQTgy0NXc6sdWW4fqQlHPIDQ==
+length: 994
 -->

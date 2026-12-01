@@ -59,12 +59,16 @@ try {
   $env:FEEDEX_DEBUG_DIR = $out
   $env:FEEDEX_DEBUG_UPDATE_KEY = $public
   $env:FEEDEX_DEBUG_ACCEPT_UPDATES = '1'
-  Start-Process $exe | Out-Null
+  $released = Start-Process $exe -PassThru
 
   if (-not (WaitFor 40 { (Updates) -contains 'rejected' })) { Fail 'an update signed with another key was not rejected' }
   if ((Get-Item $exe).VersionInfo.FileVersion -ne $current) { Fail 'a wrongly signed update changed the app' }
 
+  # 앱을 다시 열면 같은 날이어도 자체적으로 확인한다. 웹 페이지는 업데이트 메시지를 보내지 않는다.
+  Stop-Process -Id $released.Id -Force
+  $released.WaitForExit()
   Publish $good
+  Start-Process $exe | Out-Null
   if (-not (WaitFor 60 { (Updates) -contains 'installed 9.9' })) { Fail "the signed update was not installed: $((Updates) -join ', ')" }
   if (-not (WaitFor 60 { Lines 'state.log' | Where-Object { $_.label -eq 'started' -and $_.version -eq '9.9' } })) { Fail 'the app did not reopen as 9.9' }
   if (-not ((Get-Item $exe).VersionInfo.FileVersion -like '9.9*')) { Fail "the app folder still has $((Get-Item $exe).VersionInfo.FileVersion)" }

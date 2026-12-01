@@ -23,13 +23,14 @@ namespace FeedEx
 
     /// <summary>
     /// 자동 업데이트. 사이트의 FeedEx-for-Windows.json을 읽고, 서명이 맞는 새 버전이 있으면 묻고 받아서 설치한 뒤 다시 연다.
-    /// 맥 앱의 Sparkle과 같이 하루에 한 번 확인하고, 설치는 사용자가 고른다.
+    /// 앱을 열 때와 실행 중 한 시간마다 확인한다. 설치는 사용자가 고른다.
     /// </summary>
     static class Updates
     {
         /// <summary>업데이트 뒤 다시 연 실행. 예전 실행이 끝날 때까지 기다렸다가 이어받는다.</summary>
         public const string RestartArgument = "--updated";
         static bool busy;
+        static DateTime nextAutomaticCheck;
 
         public static string Current
         {
@@ -40,18 +41,21 @@ namespace FeedEx
             }
         }
 
+        public static Task CheckAutomatically(UpdateContext context) =>
+            DateTime.UtcNow >= nextAutomaticCheck ? Check(context, true) : Task.CompletedTask;
+
         public static async Task Check(UpdateContext context, bool quiet)
         {
             if (busy) return;
             busy = true;
+            // 통신 오류나 잘못된 응답은 한 시간을 기다리지 않고 다시 확인한다.
+            nextAutomaticCheck = DateTime.UtcNow.AddMinutes(5);
             try { await Run(context, quiet); }
             finally { busy = false; }
         }
 
         static async Task Run(UpdateContext context, bool quiet)
         {
-            context.Settings.LastUpdateCheck = DateTime.UtcNow;
-            context.Settings.Save();
             using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) })
             {
                 Dictionary<string, object> body;
@@ -76,6 +80,7 @@ namespace FeedEx
                     if (!quiet) Tell(context, NativeLanguage.Text("업데이트 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.", "Could not verify the update information. Try again in a moment."), MessageBoxIcon.Warning);
                     return;
                 }
+                nextAutomaticCheck = DateTime.UtcNow.AddHours(1);
                 if (!Versions.Newer(latest, Current))
                 {
                     context.Log("current");

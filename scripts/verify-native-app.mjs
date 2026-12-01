@@ -122,6 +122,11 @@ try {
 
   // 맥 앱 코드: FeedEx 화면의 맨 위 문서가 보낸 메시지만 받고, 로그인 코드는 앱이 시작한 시스템 로그인 창으로만 받는다.
   const swift = ['FeedExWindow', 'Main', 'Reader'].map((name) => readFileSync(`native/macos/${name}.swift`, 'utf8')).join('\n');
+  const updatePlist = readFileSync('native/macos/Info.plist', 'utf8');
+  assert.match(updatePlist, /<key>SUEnableAutomaticChecks<\/key><true\/>/);
+  assert.match(updatePlist, /<key>SUScheduledCheckInterval<\/key><integer>3600<\/integer>/);
+  assert.match(updatePlist, /<key>SUAutomaticallyUpdate<\/key><false\/>/);
+  assert.match(swift, /if controller\.updater\.automaticallyChecksForUpdates \{\s*controller\.updater\.checkForUpdatesInBackground\(\)/);
   assert.match(swift, /message\.webView === app, message\.frameInfo\.isMainFrame,\s*sameOrigin\(message\.frameInfo\.request\.url, home\)/);
   assert.match(swift, /ASWebAuthenticationSession\(url: url, callbackURLScheme: "feedex-reader"\)/);
   assert.match(swift, /code\.range\(of: "\^sfeed_code_\[0-9a-f\]\{64\}\$", options: \.regularExpression\)/);

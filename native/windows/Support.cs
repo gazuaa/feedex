@@ -110,7 +110,6 @@ namespace FeedEx
         public Rectangle? Bounds { get; set; }
         public bool Maximized { get; set; }
         public string SkippedVersion { get; set; }
-        public DateTime LastUpdateCheck { get; set; }
 
         public static Settings Load()
         {
@@ -128,7 +127,6 @@ namespace FeedEx
                         settings.Bounds = new Rectangle(x, y, width, height);
                     settings.Maximized = key.GetValue("Maximized") is int maximized && maximized == 1;
                     settings.SkippedVersion = key.GetValue("SkippedVersion") as string;
-                    if (long.TryParse(key.GetValue("LastUpdateCheck") as string, out var ticks) && ticks > 0) settings.LastUpdateCheck = new DateTime(ticks, DateTimeKind.Utc);
                 }
             }
             catch (Exception) { /* 읽지 못하면 기본값으로 연다. */ }
@@ -146,7 +144,6 @@ namespace FeedEx
                     if (Bounds is Rectangle bounds) key.SetValue("Bounds", string.Join(",", bounds.X, bounds.Y, bounds.Width, bounds.Height));
                     key.SetValue("Maximized", Maximized ? 1 : 0, RegistryValueKind.DWord);
                     if (SkippedVersion != null) key.SetValue("SkippedVersion", SkippedVersion);
-                    key.SetValue("LastUpdateCheck", LastUpdateCheck.Ticks.ToString(CultureInfo.InvariantCulture));
                 }
             }
             catch (Exception) { /* 저장하지 못해도 앱은 그대로 쓴다. */ }
