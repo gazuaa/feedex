@@ -84,7 +84,8 @@ export function bindScrollRead(root: HTMLElement, options: ScrollReadOptions) {
     if (typeof y === 'number') {
       if (lastTouchY !== null) {
         if (y > lastTouchY + 2) { lastTouchY = y; intentUntil = 0; downward = false; movedDown = 0; return; }
-        if (y >= lastTouchY - 2) { lastTouchY = y; return; }
+        // 2px 안쪽의 작은 움직임은 기준점을 그대로 두고 쌓는다. 매번 기준을 옮기면 천천히 끌 때(120Hz 화면은 한 번에 1~2px) 영영 읽는 중으로 치지 않는다.
+        if (y >= lastTouchY - 2) return;
       }
       lastTouchY = y;
     }

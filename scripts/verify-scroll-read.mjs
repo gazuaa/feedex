@@ -73,6 +73,16 @@ try {
   domShift.top = -30; scroll(1520);
   await new Promise((resolve) => setTimeout(resolve, 280));
   assert.equal(marked.length, 1, 'DOM layout shifts without downward scrollTop delta do not mark rows read');
+  // 120Hz 화면에서 천천히 끌어 올리며 읽으면 손가락이 한 번에 1~2px씩만 움직인다. 이 움직임도 쌓여서 읽는 중으로 쳐야 한다.
+  const slow = row('slow-drag', 110);
+  visible(slow);
+  root.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: -1 })); // 앞 검증의 휠 입력이 남긴 '읽는 중' 상태를 지운다
+  const touch = (type, y) => root.dispatchEvent(Object.assign(new Event(type), { touches: [{ clientY: y }] }));
+  touch('touchstart', 600);
+  for (let k = 1; k <= 6; k++) touch('touchmove', 600 - k * 1.5);
+  slow.top = -20; scroll(1560);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.deepEqual(marked.at(-1), ['slow-drag'], 'a slow finger drag (under 2px per move) still counts as reading downward');
   cleanup(); root.dispatchEvent(new Event('wheel')); scroll(1600);
   assert.equal(frames.size, 0);
 
