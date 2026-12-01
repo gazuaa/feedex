@@ -61,7 +61,9 @@ try {
     const shareItems = ['copy-link', 'slap', 'x', 'grok', 'chatgpt'].map((id) => ({ id }));
     assert.deepEqual(orderShareItems(shareItems, ['x', 'copy-link']).map((item) => item.id), ['x', 'copy-link', 'slap', 'grok', 'chatgpt']);
     const memoryStore = new Map(); const store = { getItem: (key) => memoryStore.get(key) ?? null, setItem: (key, value) => memoryStore.set(key, value) };
-    assert.deepEqual(readShareMenu(store).hidden, ['chatgpt', 'claude', 'gemini'], 'new AI shortcuts start hidden so the menu looks the same');
+    // 편집한 적 없는 기기: 새 사용자는 모든 공유 방법이 켜져 있고, 운영자 계정만 예전처럼 새 AI 항목을 꺼 둔다.
+    assert.deepEqual(readShareMenu(store, false).hidden, [], 'new users start with every share option on');
+    assert.deepEqual(readShareMenu(store, true).hidden, ['chatgpt', 'claude', 'gemini'], 'the owner account keeps the menu it had');
     saveShareMenu({ order: ['grok', 'x'], hidden: ['slap'] }, store); assert.deepEqual(readShareMenu(store), { order: ['grok', 'x'], hidden: ['slap'] });
     assert.equal(new URL(askLink('chatgpt', shared.url, false)).origin, 'https://chatgpt.com', 'Ask ChatGPT opens chatgpt.com');
     const chatPhone = new URL(askLink('chatgpt', shared.url, true), 'https://feedex.example');

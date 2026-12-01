@@ -58,6 +58,7 @@ import { readRowsExpired, UnreadSession } from './client/unreadSession';
 import { groupReposts, withoutReposters } from './client/repostGroups';
 import { collectMarkAllReadIds, shouldRefreshAfterMarkAllRead, type MarkAllReadTarget } from './client/markAllRead';
 import { useSyncStatus } from './client/syncStatus';
+import { setShareMenuOwner } from './client/shareMenu';
 import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
 import { isXProfileFeed, xProfile } from './shared/xFeed';
@@ -355,6 +356,8 @@ export const App: React.FC = () => {
   const applyUser = (profile: UserProfile) => {
     const prefs = readDevicePreferences(profile.id, isMobile ? 'mobile' : 'desktop', profile.preferences);
     saveDevicePreferences(profile.id, prefs, isMobile ? 'mobile' : 'desktop');
+    // 공유 메뉴의 기본값은 운영자 계정만 예전대로 둔다(client/shareMenu.ts).
+    setShareMenuOwner(Boolean(profile.owner));
     setUser(profile); setLayout(prefs.layout); setThemePreference(prefs.theme); setUnreadOnly(prefs.unreadOnly);
     setDesktopLibraryTab(prefs.unreadOnly ? 'unread' : 'all'); setMarkReadOnScroll(prefs.markReadOnScroll); setAutoRefreshMinutes(prefs.autoRefreshMinutes);
   };

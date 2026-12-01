@@ -20,6 +20,8 @@ export interface UserProfile {
   name: string;
   picture: string | null;
   preferences: UserPreferences;
+  /** 운영자 계정인지. 예전 응답에는 없다. */
+  owner?: boolean;
 }
 
 export interface FolderItem {

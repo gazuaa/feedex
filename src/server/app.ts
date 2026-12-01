@@ -224,6 +224,8 @@ app.post('/api/auth/google/credential', async (c) => {
       name: user.name,
       picture: user.picture,
       preferences: parsePreferences(user.preferences_json),
+      // 운영자 계정인지. 화면의 기본값(공유 메뉴 등)을 운영자만 예전대로 둘 때 쓴다.
+      owner: canManageX(c.env, user),
     },
   });
 });
@@ -262,6 +264,8 @@ app.post('/api/auth/google/quick', async (c) => {
       name: user.name,
       picture: user.picture,
       preferences: parsePreferences(user.preferences_json),
+      // 운영자 계정인지. 화면의 기본값(공유 메뉴 등)을 운영자만 예전대로 둘 때 쓴다.
+      owner: canManageX(c.env, user),
     },
   });
 });
@@ -293,6 +297,8 @@ app.post('/api/auth/native-code/redeem', async (c) => {
       name: user.name,
       picture: user.picture,
       preferences: parsePreferences(user.preferences_json),
+      // 운영자 계정인지. 화면의 기본값(공유 메뉴 등)을 운영자만 예전대로 둘 때 쓴다.
+      owner: canManageX(c.env, user),
     },
   });
 });
@@ -344,6 +350,8 @@ app.get('/api/user/me', (c) => {
       name: user.name,
       picture: user.picture,
       preferences: parsePreferences(user.preferences_json),
+      // 운영자 계정인지. 화면의 기본값(공유 메뉴 등)을 운영자만 예전대로 둘 때 쓴다.
+      owner: canManageX(c.env, user),
     },
   });
 });
