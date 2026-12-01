@@ -1253,7 +1253,11 @@ export const App: React.FC = () => {
       scope: activeScope, folderId: activeFolderId, feedId: activeFeedId,
       name: headerInfo.title, search: committedSearch.trim(), savedOnly: savedOnly && activeScope !== 'saved',
       excludedFeedIds: filterAllFeeds ? excludedFeedIds : undefined,
-      edge: side && anchorRow ? { articleId: anchorRow.id, side, older: (side === 'below') === (articleSort === 'newest') } : undefined,
+      edge: side && anchorRow ? {
+        articleId: anchorRow.id, side, older: (side === 'below') === (articleSort === 'newest'),
+        sort: articleSort, unreadOnly: retainReadRows,
+        visibleArticleIds: listedArticles.map((row) => row.id),
+      } : undefined,
       keyboard,
     });
   };
@@ -1285,7 +1289,10 @@ export const App: React.FC = () => {
           search: target.search || undefined,
           excludedFeedIds: target.excludedFeedIds,
           savedOnly: target.savedOnly || undefined,
-          ...(target.edge ? { [target.edge.older ? 'olderThan' : 'newerThan']: target.edge.articleId } : {}),
+          ...(target.edge ? {
+            [target.edge.older ? 'olderThan' : 'newerThan']: target.edge.articleId,
+            sort: target.edge.sort, unreadOnly: target.edge.unreadOnly, visibleArticleIds: target.edge.visibleArticleIds,
+          } : {}),
         }),
       });
       if (!current()) return;

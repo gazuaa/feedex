@@ -13,7 +13,7 @@ try {
   const { ReaderSync } = await vite.ssrLoadModule('/src/client/readerSync.ts');
   const { collectMarkAllReadIds, shouldRefreshAfterMarkAllRead } = await vite.ssrLoadModule('/src/client/markAllRead.ts');
   const { xStatusId } = await vite.ssrLoadModule('/src/shared/xFeed.ts');
-  const { repostKey } = await vite.ssrLoadModule('/src/client/repostGroups.ts');
+  const { groupReposts, repostKey } = await vite.ssrLoadModule('/src/client/repostGroups.ts');
 
   // 1. xStatusId / repostKey 검증
   assert.equal(xStatusId('https://x.com/alice/status/12345', 'x:12345'), '12345');
@@ -42,10 +42,10 @@ try {
     await db.prepare('INSERT INTO subscriptions(id,user_id,feed_id,folder_id,created_at) VALUES(?,?,?,?,?)').bind(`sub-${feedId}`, owner.user.id, feedId, folderId, stamp).run();
   }
 
-  const insertX = (id, feedId, statusId, minutesAgo, repostTitle) => db.prepare(
+  const insertX = (id, feedId, statusId, minutesAgo, repostTitle, guid = `x:${statusId}`, url = `https://x.com/orig/status/${statusId}`) => db.prepare(
     'INSERT INTO articles(id,feed_id,guid,title,url,published_at,created_at) VALUES(?,?,?,?,?,?,?)'
   ).bind(
-    id, feedId, `x:${statusId}`, repostTitle, `https://x.com/orig/status/${statusId}`,
+    id, feedId, guid, repostTitle, url,
     new Date(now - minutesAgo * 60_000).toISOString(), stamp,
   ).run();
 
@@ -53,14 +53,15 @@ try {
   await insertX('anchor-a', 'x1', '9001', 30, 'RT by @acc1: Anchor');
   await insertX('anchor-b', 'x2', '9001', 30, 'RT by @acc2: Anchor');
 
-  // 아래쪽 범위(olderThan)에 걸친 X 재게시 묶음(x:9002): 하나는 50분 전(below), 하나는 10분 전(above), 다른 폴더 하나는 outside
+  // 묶음(x:9002)의 글은 기준 위아래에 있지만 최신순에서는 위쪽에만 하나 나온다.
   await insertX('repost-below', 'x1', '9002', 50, 'RT by @acc1: Shared');
   await insertX('repost-above', 'x2', '9002', 10, 'RT by @acc2: Shared');
   await insertX('repost-outside', 'x3', '9002', 50, 'RT by @outside: Shared');
 
-  // 위쪽 범위(newerThan)에 걸친 X 재게시 묶음(x:9003): 대표(top-read, 5분 전)는 이미 읽음이고 형제(top-unread, 40분 전)만 안 읽음
+  // 예전 주소와 GUID를 쓰는 두 번째 글도 같은 X 번호로 묶인다.
   await insertX('top-read', 'x1', '9003', 5, 'RT by @acc1: Top');
-  await insertX('top-unread', 'x2', '9003', 40, 'RT by @acc2: Top');
+  await insertX('top-unread', 'x2', '9003', 40, 'RT by @acc2: Top', 'legacy-9003', 'https://mobile.twitter.com/orig/status/9003?s=20');
+  await insertX('plain-below', 'x1', '9004', 60, 'Other article', 'news-9004', 'https://example.test/status/9004');
   await db.prepare('INSERT INTO article_states(user_id,article_id,is_read) VALUES(?,?,1)').bind(owner.user.id, 'top-read').run();
 
   const markAll = async (body) => {
@@ -77,26 +78,30 @@ try {
     return new Set(rows.results.filter((row) => Number(row.is_read) === 1).map((row) => row.article_id));
   };
 
-  // folder-x에서 anchor-b보다 아래(olderThan) 읽음 처리:
-  // anchor-a(같은 시각 30분 전, id < anchor-b)는 기준 X 글 묶음이므로 읽음 처리되면 안 된다!
-  // repost-below는 물론 같은 X 글 묶음인 repost-above도 함께 읽음 처리돼야 하며, 다른 폴더의 repost-outside는 건드리지 않아야 한다.
-  const markedOlder = await markAll({ scope: 'folder', folderId: 'folder-x', olderThan: 'anchor-b' });
-  assert.equal(markedOlder, 3);
+  const folder = { scope: 'folder', folderId: 'folder-x' };
+  const markedOlder = await markAll({ ...folder, sort: 'newest', olderThan: 'anchor-b' });
+  assert.equal(markedOlder, 1);
   let read = await readSet();
-  assert.equal(read.has('anchor-a'), false, '기준 X 글의 재게시 형제는 olderThan에서 제외돼야 한다.');
-  assert.equal(read.has('anchor-b'), false);
-  assert.equal(read.has('repost-below'), true);
-  assert.equal(read.has('repost-above'), true, '범위 내 X 재게시 형제는 함께 읽음 처리돼야 한다.');
-  assert.equal(read.has('repost-outside'), false, '다른 폴더의 X 글은 건드리지 않는다.');
-  assert.equal(read.has('top-unread'), true, '아래쪽에 있는 안 읽은 형제도 함께 읽음 처리된다.');
+  assert.deepEqual([...read].sort(), ['plain-below', 'top-read'], '최신순 기준보다 위에 보이는 묶음과 기준 묶음은 남긴다.');
 
-  // 이번에는 top-unread와 anchor-a가 안 읽음인 상태에서 anchor-a보다 위(newerThan) 읽음 처리
-  await db.prepare('DELETE FROM article_states WHERE user_id = ? AND article_id = ?').bind(owner.user.id, 'top-unread').run();
-  const markedNewer = await markAll({ scope: 'folder', folderId: 'folder-x', newerThan: 'anchor-a' });
-  assert.equal(markedNewer, 1);
+  const markedNewer = await markAll({ ...folder, sort: 'newest', newerThan: 'anchor-b' });
+  assert.equal(markedNewer, 3);
   read = await readSet();
-  assert.equal(read.has('anchor-b'), false, '기준 X 글의 재게시 형제는 newerThan에서도 제외돼야 한다.');
-  assert.equal(read.has('top-unread'), true, '위쪽 범위의 대표가 이미 읽음이어도 묶인 안 읽은 형제가 읽음 처리돼야 한다.');
+  assert.deepEqual([...read].sort(), ['plain-below', 'repost-above', 'repost-below', 'top-read', 'top-unread'], '다른 주소의 글은 함께 읽고 다른 폴더는 건드리지 않는다.');
+
+  const reset = () => db.prepare("DELETE FROM article_states WHERE user_id = ? AND article_id != 'top-read'").bind(owner.user.id).run();
+  await reset();
+  assert.equal(await markAll({ ...folder, sort: 'oldest', newerThan: 'anchor-a' }), 0, '오래된순에서 두 묶음 모두 기준 위에 있다.');
+  assert.equal(await markAll({ ...folder, sort: 'oldest', olderThan: 'anchor-a' }), 4);
+
+  await reset();
+  assert.equal(await markAll({ ...folder, unreadOnly: true, sort: 'newest', newerThan: 'anchor-b' }), 2, '안 읽은 목록에 없는 읽은 글은 대표로 쓰지 않는다.');
+  assert.equal((await readSet()).has('top-unread'), false);
+  assert.equal(await markAll({ ...folder, unreadOnly: true, sort: 'newest', newerThan: 'anchor-b', visibleArticleIds: ['top-read', 'anchor-b'] }), 1, '화면에 남아 있던 읽은 대표는 목록의 위치를 유지한다.');
+
+  await reset();
+  assert.equal(await markAll({ ...folder, sort: 'newest', newerThan: 'anchor-b', visibleArticleIds: ['top-unread', 'anchor-b', 'repost-above'] }), 1, '화면에서 유지한 순서가 발행 시각과 다를 때에는 위에 보이는 묶음만 처리한다.');
+  assert.deepEqual([...(await readSet())].sort(), ['top-read', 'top-unread']);
 
   // 3. ReaderCache + ReaderSync 검증: X 본문·썸네일 보강 시 revision 불변 + markListsStale 동작
   const snapshots = new Map();
@@ -169,21 +174,29 @@ try {
     { ...xArticle, id: 'out', feed_id: 'x3', url: 'https://x.com/orig/status/9002', guid: 'x:9002', published_at: new Date(now - 50 * 60_000).toISOString() },
   ];
   const folderFeeds = new Set(['x1', 'x2']);
+  const visibleArticleIds = groupReposts(localPool.filter((row) => folderFeeds.has(row.feed_id))
+    .sort((a, b) => b.published_at.localeCompare(a.published_at) || b.id.localeCompare(a.id))).rows.map((row) => row.id);
+  const localTarget = { scope: 'folder', folderId: 'folder-x', feedId: null, name: 'X', search: '', savedOnly: false };
+  const edgeBelow = { articleId: 'a2', side: 'below', older: true, sort: 'newest', unreadOnly: false, visibleArticleIds };
   const picked = collectMarkAllReadIds(
     localPool,
-    { scope: 'folder', folderId: 'folder-x', feedId: null, name: 'X', search: '', savedOnly: false, edge: { articleId: 'a2', side: 'below', older: true } },
+    { ...localTarget, edge: edgeBelow },
     localPool[1],
     folderFeeds,
     now,
   );
-  assert.deepEqual([...picked].sort(), ['b1', 'b2'], '로컬 즉시 반영도 기준 X 묶음은 남기고 범위 내 X 형제는 모두 포함한다.');
+  assert.deepEqual([...picked], [], '최신순에서 아래 글을 읽어도 위에 보이는 묶음을 남긴다.');
+  const above = collectMarkAllReadIds(localPool, { ...localTarget, edge: { ...edgeBelow, side: 'above', older: false } }, localPool[1], folderFeeds, now);
+  assert.deepEqual([...above].sort(), ['b1', 'b2'], '위에 보이는 묶음의 모든 형제를 함께 처리한다.');
+  const anchored = collectMarkAllReadIds(localPool, { ...localTarget, edge: { ...edgeBelow, visibleArticleIds: ['a2', 'b2'] } }, localPool[1], folderFeeds, now);
+  assert.deepEqual([...anchored].sort(), ['b1', 'b2'], '화면이 유지한 순서에서 아래쪽으로 내려온 묶음을 읽음 처리한다.');
 
   assert.equal(shouldRefreshAfterMarkAllRead(
     { scope: 'folder', folderId: 'folder-x', feedId: null, name: 'X', search: '', savedOnly: false },
     { scope: 'folder', folderId: 'folder-x', feedId: null },
   ), true);
   assert.equal(shouldRefreshAfterMarkAllRead(
-    { scope: 'folder', folderId: 'folder-x', feedId: null, name: 'X', search: '', savedOnly: false, edge: { articleId: 'a2', side: 'below', older: true } },
+    { ...localTarget, edge: edgeBelow },
     { scope: 'folder', folderId: 'folder-x', feedId: null },
   ), false, '위/아래 일부 읽음 뒤에는 불필요한 피드 새로고침으로 스크롤을 흔들지 않는다.');
   assert.equal(shouldRefreshAfterMarkAllRead(

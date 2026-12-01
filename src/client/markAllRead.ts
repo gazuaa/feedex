@@ -12,7 +12,14 @@ export interface MarkAllReadTarget {
   excludedFeedIds?: string[];
   savedOnly: boolean;
   // Q / W: 열린 글 위나 아래의 글만 처리한다. `older`는 그쪽이 시간상 더 오래된 쪽인지를 뜻한다.
-  edge?: { articleId: string; side: 'above' | 'below'; older: boolean };
+  edge?: {
+    articleId: string;
+    side: 'above' | 'below';
+    older: boolean;
+    sort: 'newest' | 'oldest';
+    unreadOnly: boolean;
+    visibleArticleIds: string[];
+  };
   // 키보드로 열었으므로 Enter로 확인한다.
   keyboard?: boolean;
 }
@@ -43,11 +50,14 @@ export function collectMarkAllReadIds(
   const cutoff = now - UNREAD_WINDOW_MS;
   const excluded = new Set(scopedExcludedFeeds(target.scope, target.savedOnly, target.excludedFeedIds));
   const search = target.search.trim().toLocaleLowerCase();
+  const edge = target.edge;
+  const positions = new Map(edge?.visibleArticleIds.map((id, index) => [id, index]));
+  const isRecent = (article: ArticleItem) => Date.parse(article.published_at) >= cutoff;
 
   const matchesBase = (article: ArticleItem): boolean => {
     if (!article?.id) return false;
     const published = Date.parse(article.published_at);
-    if (!Number.isFinite(published) || published < cutoff) return false;
+    if (!Number.isFinite(published) || (published < cutoff && !positions.has(article.id))) return false;
     if (target.scope === 'folder' && target.folderId && !folderFeedIds.has(article.feed_id)) return false;
     if (target.scope === 'feed' && target.feedId && article.feed_id !== target.feedId) return false;
     if ((target.scope === 'saved' || target.savedOnly) && !article.is_saved) return false;
@@ -62,35 +72,37 @@ export function collectMarkAllReadIds(
   };
 
   const scoped = [...articles].filter(matchesBase);
-  if (!target.edge) {
+  if (!edge) {
     return new Set(scoped.filter((article) => !article.is_read).map((article) => article.id));
   }
   if (!anchor) return new Set();
 
   const anchorKey = repostKey(anchor);
-  const isAnchorSibling = (article: ArticleItem) =>
-    article.id === anchor.id || (anchorKey !== null && repostKey(article) === anchorKey);
-
-  const ids = new Set<string>();
-  const matchedRepostKeys = new Set<string>();
-
+  const groups = new Map<string, ArticleItem>();
+  // 화면에 나온 행을 우선하고, 아직 불러오지 않았으면 목록 정렬에서 첫 행을 대표로 고른다.
+  const rank = (article: ArticleItem) => positions.get(article.id)
+    ?? (edge.visibleArticleIds.length + Number(edge.unreadOnly && article.is_read));
   for (const article of scoped) {
-    if (isAnchorSibling(article)) continue;
-    if (!beforeOrAfter(article, anchor, target.edge.older)) continue;
-    if (!article.is_read) ids.add(article.id);
     const key = repostKey(article);
-    if (key) matchedRepostKeys.add(key);
+    if (!key || key === anchorKey) continue;
+    const first = groups.get(key);
+    if (!first || rank(article) < rank(first)
+      || (rank(article) === rank(first) && beforeOrAfter(article, first, edge.sort === 'oldest'))) groups.set(key, article);
   }
 
-  // 경계 범위에 들어온 X 글이 다른 계정의 재게시 글과 묶여 있다면 같은 범위의 안 읽은 형제도 함께 반영한다.
-  if (matchedRepostKeys.size > 0) {
-    for (const article of scoped) {
-      if (article.is_read || isAnchorSibling(article)) continue;
-      const key = repostKey(article);
-      if (key && matchedRepostKeys.has(key)) ids.add(article.id);
-    }
+  const anchorPosition = positions.get(anchor.id);
+  const ids = new Set<string>();
+  for (const article of scoped) {
+    if (article.is_read || !isRecent(article)) continue;
+    const key = repostKey(article);
+    const representative = key ? groups.get(key) : article;
+    if (!representative) continue;
+    const position = positions.get(representative.id);
+    const inRange = position !== undefined && anchorPosition !== undefined
+      ? (edge.side === 'below' ? position > anchorPosition : position < anchorPosition)
+      : beforeOrAfter(representative, anchor, edge.older);
+    if (inRange) ids.add(article.id);
   }
-
   return ids;
 }
 
