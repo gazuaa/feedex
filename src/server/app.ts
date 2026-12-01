@@ -1280,8 +1280,20 @@ app.post('/api/articles/mark-all-read', async (c) => {
       ? [`x:${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}`, `%/status/${edgeAnchor.xId}?%`, `%/status/${edgeAnchor.xId}#%`]
       : [edgeAnchor.id];
 
+    // 범위 안 X 글의 번호(guid)와 주소를 한 번만 모아 비교한다. 후보 글마다 범위 안 글을 다시 훑으면
+    // X 글이 많은 사용자는 쿼리가 수십 초에서 수 분까지 걸린다(3만 개에서 125초 → 0.03초).
     const siblingRes = await c.env.DB.prepare(
-      `INSERT INTO article_states (user_id, article_id, is_read, read_at)
+      `WITH inside AS (
+         SELECT a2.guid, a2.url
+         FROM articles a2
+         JOIN subscriptions s2 ON s2.feed_id = a2.feed_id
+         JOIN feeds f2 ON f2.id = a2.feed_id
+         LEFT JOIN article_states st2 ON st2.article_id = a2.id AND st2.user_id = s2.user_id
+         WHERE ${inner.conditions.join(' AND ')}
+           AND (a2.published_at ${edgeAnchor.side} ? OR (a2.published_at = ? AND a2.id ${edgeAnchor.side} ?))
+           AND (a2.guid LIKE 'x:%' OR a2.url LIKE 'https://x.com/%/status/%')
+       )
+       INSERT INTO article_states (user_id, article_id, is_read, read_at)
        SELECT s.user_id, a.id, 1, ?
        FROM articles a
        JOIN subscriptions s ON s.feed_id = a.feed_id
@@ -1289,21 +1301,12 @@ app.post('/api/articles/mark-all-read', async (c) => {
        LEFT JOIN article_states st ON st.article_id = a.id AND st.user_id = s.user_id
        WHERE ${base.conditions.join(' AND ')}
          AND COALESCE(st.is_read, 0) = 0
-         AND (a.guid LIKE 'x:%' OR a.url LIKE 'https://x.com/%/status/%')
          AND ${anchorGuardSql}
-         AND EXISTS (
-           SELECT 1
-           FROM articles a2
-           JOIN subscriptions s2 ON s2.feed_id = a2.feed_id
-           JOIN feeds f2 ON f2.id = a2.feed_id
-           LEFT JOIN article_states st2 ON st2.article_id = a2.id AND st2.user_id = s2.user_id
-           WHERE ${inner.conditions.join(' AND ')}
-             AND (a2.published_at ${edgeAnchor.side} ? OR (a2.published_at = ? AND a2.id ${edgeAnchor.side} ?))
-             AND ((a.guid LIKE 'x:%' AND a2.guid = a.guid) OR (a.url LIKE 'https://x.com/%/status/%' AND a2.url = a.url))
-         )
+         AND ((a.guid LIKE 'x:%' AND a.guid IN (SELECT guid FROM inside))
+           OR (a.url LIKE 'https://x.com/%/status/%' AND a.url IN (SELECT url FROM inside)))
        ON CONFLICT(user_id, article_id) DO UPDATE SET is_read = 1, read_at = excluded.read_at`
     )
-      .bind(now, ...base.params, ...anchorGuardParams, ...inner.params, edgeAnchor.published_at, edgeAnchor.published_at, edgeAnchor.id)
+      .bind(...inner.params, edgeAnchor.published_at, edgeAnchor.published_at, edgeAnchor.id, now, ...base.params, ...anchorGuardParams)
       .run();
     markedCount += Number(siblingRes.meta?.changes ?? 0);
   }

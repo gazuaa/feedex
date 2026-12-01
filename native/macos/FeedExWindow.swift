@@ -111,17 +111,23 @@ private let coinDeskTopGapScript = ###"""
       }
     }
   };
-  run();
-  window.addEventListener('load', run, { once: true });
-  let timer = 0;
+  let timer = 0, done = false;
+  const watch = () => {
+    if (!done && document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+  };
   const observer = new MutationObserver(() => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(run, 80);
+    timer = setTimeout(update, 80);
   });
-  if (document.documentElement) {
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-  }
-  setTimeout(() => { observer.disconnect(); if (timer) clearTimeout(timer); }, 10000);
+  // 스크립트가 직접 바꾼 style은 감시하지 않는다. 감시하면 자기 변경에 다시 깨어나 10초 동안 80ms마다 돈다.
+  const update = () => {
+    timer = 0;
+    observer.disconnect();
+    try { run(); } finally { observer.takeRecords(); watch(); }
+  };
+  update();
+  window.addEventListener('load', update, { once: true });
+  setTimeout(() => { done = true; observer.disconnect(); if (timer) clearTimeout(timer); }, 10000);
 })();
 """###
 
