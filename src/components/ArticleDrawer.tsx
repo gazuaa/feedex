@@ -1216,22 +1216,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               <Share2 className="w-4 h-4" />
             </button>
 
-            {/* 원문 링크 열기 */}
-            <a
-              href={article.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('원문 사이트 새 탭에서 열기', 'Open original site in a new tab')}
-              title={t('원문 사이트 새 탭에서 열기 (O)', 'Open original site in a new tab (O)')}
-              className={`feedex-reader-secondary feedex-reader-icon ${
-                isDark
-                  ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-emerald-400'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <ExternalLink className="w-4 h-4" />
-            </a>
-
             {/* 번역 버튼 */}
             <button
               type="button"
@@ -1246,13 +1230,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               {translating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Languages className="w-4 h-4" />}
             </button>
 
-            {/* 좁을 때만 보이는 더보기. 숨긴 버튼(새로고침, 링크 복사, 원문 열기, 번역)을 여기서 쓴다. */}
+            {/* 좁을 때만 보이는 더보기. 숨긴 버튼(새로고침, 링크 복사, 번역)을 여기서 쓴다. */}
             <details ref={toolbarMoreRef} className="feedex-reader-more">
               <summary aria-label={t('더 보기', 'More')} title={t('더 보기', 'More')} className={`feedex-reader-icon list-none ${isDark ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}><MoreHorizontal className="w-4 h-4" /></summary>
               <div className="feedex-reader-more-menu" role="menu">
                 <button type="button" role="menuitem" disabled={refreshing} onClick={() => { closeToolbarMore(); void refreshArticle(); }}><RotateCw className="w-4 h-4" aria-hidden="true" />{t('기사 새로고침', 'Refresh article')}</button>
                 <button type="button" role="menuitem" onClick={() => { closeToolbarMore(); onCopyLink(article); }}><Link2 className="w-4 h-4" aria-hidden="true" />{t('링크 복사', 'Copy link')}</button>
-                <a role="menuitem" href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeToolbarMore}><ExternalLink className="w-4 h-4" aria-hidden="true" />{t('원문 새 탭에서 열기', 'Open original in a new tab')}</a>
                 <button type="button" role="menuitem" aria-pressed={showTranslation} onClick={() => { closeToolbarMore(); toggleTranslation(); }}>{translating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Languages className="w-4 h-4" aria-hidden="true" />}{translateAction}</button>
               </div>
             </details>
