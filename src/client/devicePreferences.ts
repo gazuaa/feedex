@@ -17,8 +17,8 @@ export function saveDevicePreferences(account: string, next: Partial<UserPrefere
   return value;
 }
 const feedKey = (account: string, feed: string, kind = deviceKind()) => `${key(account, kind)}:feed:${feed}`;
-/** `direct`는 목록에서 글을 누르면 앱 안에서 보지 않고 원문 페이지를 바로 여는지다. 열기 방식이 기기마다 달라 이 기기에만 둔다. */
-export interface FeedPreference { view?: ArticleViewMode; zoom?: number; direct?: boolean }
+/** 목록에서 원문을 바로 열지 정한다. 데스크탑은 이 옵션을 다시 제공한 뒤 직접 선택한 값부터 쓴다. */
+export interface FeedPreference { view?: ArticleViewMode; zoom?: number; direct?: boolean; desktopDirect?: boolean }
 export function readFeedPreference(account: string, feed: string, kind = deviceKind()): FeedPreference {
   try { return JSON.parse(localStorage.getItem(feedKey(account, feed, kind)) || '{}'); } catch { return {}; }
 }

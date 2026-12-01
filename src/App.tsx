@@ -1019,27 +1019,32 @@ export const App: React.FC = () => {
   // 길게 누르기 메뉴의 '요약'으로 연 글. 그 글 화면이 열리면 AI 요약을 바로 펼친다.
   const [summarizeArticleId, setSummarizeArticleId] = useState<string | null>(null);
   // 원문 바로 열기는 기기마다 피드별로 둔다. X 계정은 보기 방식처럼 모든 X 계정이 하나의 설정을 함께 쓴다.
+  const directKind = desktopArticleLinks ? 'desktop' : undefined;
+  const directField = desktopArticleLinks ? 'desktopDirect' : 'direct';
   const directKey = useCallback((feedId: string) => isXProfileFeed(subscriptions.find((sub) => sub.feed_id === feedId)?.xml_url) ? 'x-accounts' : feedId, [subscriptions]);
   const readDirect = useCallback((feedId: string) => {
     if (!user) return undefined;
     const key = directKey(feedId);
     // 하나로 묶기 전에 X 계정 하나에 따로 켠 설정도 계속 따른다.
-    return readFeedPreference(user.id, key).direct ?? (key === feedId ? undefined : readFeedPreference(user.id, feedId).direct);
-  }, [directKey, user]);
+    return readFeedPreference(user.id, key, directKind)[directField]
+      ?? (key === feedId ? undefined : readFeedPreference(user.id, feedId, directKind)[directField]);
+  }, [directField, directKey, directKind, user]);
   const saveDirect = (feedId: string, direct: boolean) => {
     if (!user) return;
     const key = directKey(feedId);
-    saveFeedPreference(user.id, key, { direct });
-    if (key !== feedId && readFeedPreference(user.id, feedId).direct !== undefined) saveFeedPreference(user.id, feedId, { direct });
+    saveFeedPreference(user.id, key, { [directField]: direct }, directKind);
+    if (key !== feedId && readFeedPreference(user.id, feedId, directKind)[directField] !== undefined) {
+      saveFeedPreference(user.id, feedId, { [directField]: direct }, directKind);
+    }
     setDirectFeedsVersion((value) => value + 1);
   };
-  /** 모바일 목록에서 원문을 바로 여는 글인지 판단한다. 데스크탑 목록은 앱에서 연다. */
+  /** 피드 설정과 모바일 4Pillars의 기본값에 따라 목록에서 바로 원문을 열지 판단한다. */
   const opensOriginalFromList = useCallback((article: ArticleItem) => {
-    if (!user || desktopArticleLinks) return false;
+    if (!user) return false;
     const direct = readDirect(article.feed_id);
     // '앱에서 열기'로 끈 피드(false)는 4Pillars라도 앱 안에서 연다.
     if (direct !== undefined) return direct;
-    return isMobile && !inNativeApp() && Boolean(mobileOriginalArticle(article.url))
+    return !desktopArticleLinks && isMobile && Boolean(mobileOriginalArticle(article.url))
       && feedViewPreference(user.id, article.feed_id, subscriptions.find(sub => sub.feed_id === article.feed_id)?.view_mode) === 'web';
   }, [desktopArticleLinks, isMobile, readDirect, subscriptions, user]);
 
@@ -1050,7 +1055,7 @@ export const App: React.FC = () => {
       articleCache.current.set(article.id, article);
       const original = isMobile && !inNativeApp() ? mobileOriginalArticle(article.url) : null;
       // 바로 열기 글은 목록에서 누르면 원문 페이지를 연다. 글을 보던 중 이전·다음 글로 옮길 때는 앱 안에서 이어 본다.
-      if (openWith === 'default' && !selectedArticleId && opensOriginalFromList(article) && openOriginalDirectly(article, original ?? undefined)) return;
+      if (openWith === 'default' && (desktopArticleLinks || !selectedArticleId) && opensOriginalFromList(article) && openOriginalDirectly(article, original ?? undefined)) return;
       setTranslateArticleId(openWith === 'translation' ? article.id : null);
       setXPostTarget(null);
       setSelectedArticleId(article.id);
@@ -1058,7 +1063,7 @@ export const App: React.FC = () => {
         handleUpdateArticleState(article, { isRead: true });
       }
     },
-    [isMobile, openOriginalDirectly, opensOriginalFromList, selectedArticleId]
+    [desktopArticleLinks, isMobile, openOriginalDirectly, opensOriginalFromList, selectedArticleId]
   );
 
   const handleOpenXPost = (article: ArticleItem, rawUrl: string, hint?: XQuoteHint) => {
@@ -1171,14 +1176,13 @@ export const App: React.FC = () => {
    */
   const openDirectlyFromReader = (article: ArticleItem) => {
     // 컴퓨터 화면은 목록이 옆에 그대로 보이므로 글 칸을 닫지 않는다.
-    if (!isMobile) { openOriginalDirectly(article); return; }
+    if (desktopArticleLinks || !isMobile) { openOriginalDirectly(article); return; }
     if (inNativeApp() || opensOriginalSeparately()) { openOriginalDirectly(article); closeReader(); return; }
     closeReader();
     window.setTimeout(() => openOriginalDirectly(article), 400);
   };
   const handleOpenDirectly = (article: ArticleItem) => {
     if (!user) return;
-    if (desktopArticleLinks) { openOriginalDirectly(article); return; }
     setDirectConfirm(article);
   };
   const confirmOpenDirectly = (always: boolean) => {
@@ -1624,7 +1628,7 @@ export const App: React.FC = () => {
   const handleNavigateRelative = useCallback(
     (direction: 'prev' | 'next') => {
       const next = articleNeighbors[direction];
-      if (next) handleSelectArticle(next);
+      if (next) handleSelectArticle(next, 'in-app');
     },
     [articleNeighbors, handleSelectArticle]
   );
@@ -1968,8 +1972,7 @@ export const App: React.FC = () => {
               onUpdateArticleFields={handleUpdateArticleFields}
               viewMode={selectedViewMode}
               onChangeViewMode={(mode) => selectedArticle && handleChangeViewMode(selectedArticle.feed_id, mode)}
-              opensDirectly={!desktopArticleLinks && Boolean(selectedArticle && readDirect(selectedArticle.feed_id))}
-              originalOptions={!desktopArticleLinks}
+              opensDirectly={Boolean(selectedArticle && readDirect(selectedArticle.feed_id))}
               summarizeOnOpen={Boolean(selectedArticle && summarizeArticleId === selectedArticle.id)}
               onTranslateOnOpen={selectedArticle && translateArticleId === selectedArticle.id ? consumeTranslationRequest : undefined}
               onOpenDirectly={() => selectedArticle && handleOpenDirectly(selectedArticle)}
@@ -2130,8 +2133,12 @@ export const App: React.FC = () => {
           onCancel={() => setDirectConfirm(null)}
           onConfirm={() => confirmOpenDirectly(true)}
         >
-          <p>{t('‘항상’을 선택하면 앞으로 이 피드의 글은 원문에서 바로 열려요.', 'Choose “Always” to open future articles from this feed on the original site.')}</p>
-          <p className="mt-2">{t('되돌리려면 글을 길게 눌러 ‘앱에서 열기’를 고르세요.', 'To undo, long-press an article and choose “Open in FeedEx”.')}</p>
+          <p>{directKey(directConfirm.feed_id) === 'x-accounts'
+            ? t('‘항상’을 선택하면 앞으로 X 계정 피드의 글은 원문에서 바로 열려요.', 'Choose “Always” to open future posts from X account feeds on X.')
+            : t('‘항상’을 선택하면 앞으로 이 피드의 글은 원문에서 바로 열려요.', 'Choose “Always” to open future articles from this feed on the original site.')}</p>
+          <p className="mt-2">{desktopArticleLinks
+            ? t('되돌리려면 목록에서 글을 우클릭해 ‘앱에서 열기’를 고르세요.', 'To undo, right-click an article in the list and choose “Open in FeedEx”.')
+            : t('되돌리려면 글을 길게 눌러 ‘앱에서 열기’를 고르세요.', 'To undo, long-press an article and choose “Open in FeedEx”.')}</p>
         </ConfirmDialog>
       )}
       {deleteTarget && (

@@ -206,7 +206,6 @@ interface ArticleDrawerProps {
   onChangeViewMode: (mode: ViewMode) => void;
   /** 이 피드의 글을 목록에서 누르면 원문 페이지를 바로 여는지. */
   opensDirectly?: boolean;
-  originalOptions?: boolean;
   /** 원문을 이번만 열지 다음에도 바로 열지 묻는다. */
   onOpenDirectly?: () => void;
   /** 열자마자 AI 요약을 펼친다(길게 누르기 메뉴의 '요약'). */
@@ -284,7 +283,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   viewMode,
   onChangeViewMode,
   opensDirectly = false,
-  originalOptions = true,
   onOpenDirectly,
   summarizeOnOpen = false,
   onTranslateOnOpen,
@@ -307,7 +305,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const [readerRetry, setReaderRetry] = useState(0);
   const mode = viewMode;
   const xPost = Boolean(article && isXStatusUrl(article.url));
-  const originalTitle = originalOptions ? DIRECT_OPTION.title : t('원문 열기', 'Open original');
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -1041,7 +1038,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       >
         <div ref={topRef} className="feedex-mobile-reader-top lg:hidden" data-scroll-hidden={barsHidden || undefined} inert={barsHidden || undefined} aria-hidden={barsHidden || undefined} onPointerDown={keepPeeking}>
           <button className="feedex-mobile-icon" onClick={onClose} aria-label={t('목록으로 돌아가기', 'Back to list')}><ChevronDown size={22} /></button>
-          <div role="radiogroup" aria-label={t('본문 보기 방식', 'Article view')} className="feedex-mobile-body-modes">{VIEW_MODES.map(({ id, label, Icon }) => <button key={id} role="radio" aria-label={label} aria-checked={mode === id} onClick={() => chooseViewMode(id)}>{id === 'reader' && scrapingReader ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}<span>{label}</span></button>)}{onOpenDirectly && <button type="button" aria-haspopup={originalOptions ? 'dialog' : undefined} aria-label={originalTitle} title={opensDirectly ? DIRECT_OPTION.onTitle : originalTitle} data-direct-on={opensDirectly || undefined} onClick={onOpenDirectly}><DIRECT_OPTION.Icon size={16} /><span>{DIRECT_OPTION.label}</span></button>}</div>
+          <div role="radiogroup" aria-label={t('본문 보기 방식', 'Article view')} className="feedex-mobile-body-modes">{VIEW_MODES.map(({ id, label, Icon }) => <button key={id} role="radio" aria-label={label} aria-checked={mode === id} onClick={() => chooseViewMode(id)}>{id === 'reader' && scrapingReader ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}<span>{label}</span></button>)}{onOpenDirectly && <button type="button" aria-haspopup="dialog" aria-label={DIRECT_OPTION.title} title={opensDirectly ? DIRECT_OPTION.onTitle : DIRECT_OPTION.title} data-direct-on={opensDirectly || undefined} onClick={onOpenDirectly}><DIRECT_OPTION.Icon size={16} /><span>{DIRECT_OPTION.label}</span></button>}</div>
           <button className="feedex-mobile-icon" aria-label={t('본문 도구', 'Article tools')} aria-expanded={mobileMenu === 'tools'} onClick={() => setMobileMenu('tools')}><MoreHorizontal size={20} /></button>
         </div>
         {/* 상단 동작 막대 */}
@@ -1298,10 +1295,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                   key={id}
                   type="button"
                   role={id === 'direct' ? undefined : 'radio'}
-                  aria-haspopup={id === 'direct' && originalOptions ? 'dialog' : undefined}
-                  aria-label={id === 'direct' ? originalTitle : label}
+                  aria-haspopup={id === 'direct' ? 'dialog' : undefined}
+                  aria-label={id === 'direct' ? DIRECT_OPTION.title : label}
                   aria-checked={id === 'direct' ? undefined : selected}
-                  title={directOn ? DIRECT_OPTION.onTitle : id === 'direct' ? originalTitle : title}
+                  title={directOn ? DIRECT_OPTION.onTitle : title}
                   data-direct-on={directOn || undefined}
                   onClick={() => id === 'direct' ? onOpenDirectly?.() : chooseViewMode(id)}
                   className={`feedex-reader-view-option h-7 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer ${
