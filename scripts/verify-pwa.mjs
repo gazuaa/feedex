@@ -248,7 +248,7 @@ try {
   const previousWindow = globalThis.window, previousFetch = globalThis.fetch, previousNow = Date.now;
   try {
     const win = new EventTarget(), doc = new EventTarget(), timers = new Map();
-    let clock = 10_000_000, shell = oldShell, reads = 0, swaps = 0, kept = 0, busy = false, load;
+    let clock = 10_000_000, shell = oldShell, reads = 0, assetReads = 0, swaps = 0, kept = 0, busy = false, assetsReady = true, load;
     Date.now = () => clock;
     win.sessionStorage = memory(); win.location = { reload: () => swaps++ };
     win.setInterval = (tick, delay) => { assert.equal(delay, 60_000); timers.set(1, tick); return 1; };
@@ -257,7 +257,17 @@ try {
     doc.querySelectorAll = (selector) => selector.startsWith('script') ? [{ getAttribute: () => '/assets/index-OLD.js' }] : [{ getAttribute: () => '/assets/index-OLD.css' }];
     Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
     globalThis.window = win;
-    globalThis.fetch = async (_url, options) => { assert.equal(options.cache, 'no-store'); reads++; if (load) return load(); return { ok: true, text: async () => shell }; };
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options.cache, 'no-store');
+      if (options.method === 'HEAD') {
+        assetReads++;
+        return { ok: true, headers: new Headers({ 'content-type': assetsReady ? (url.endsWith('.css') ? 'text/css' : 'application/javascript; charset=utf-8') : 'text/html' }) };
+      }
+      assert.equal(url, `/?feedex-version-check=${clock}`);
+      reads++;
+      if (load) return load();
+      return { ok: true, text: async () => shell };
+    };
     const flush = () => new Promise((resolve) => setImmediate(resolve));
     assert.equal(runningVersion(doc), shellVersion(oldShell));
     const stop = watchAppVersion({ canSwap: () => !busy, beforeSwap: () => kept++ });
@@ -270,8 +280,9 @@ try {
     busy = false; doc.dispatchEvent(new Event('focusout')); await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(swaps, 1); assert.equal(kept, 1, 'finishing input saves the reading place then reloads');
     assert.equal(reads, 3, 'the deferred update reuses the detected version');
+    assert.equal(assetReads, 2, 'the shell and styles are both checked before replacing the page');
     stop(); assert.equal(timers.size, 0, 'unmount removes the timer');
-    clock += 61_000; win.dispatchEvent(new Event('online')); doc.dispatchEvent(new Event('visibilitychange')); await flush(); assert.equal(reads, 3, 'unmount removes event listeners too');
+    clock += 61_000; win.dispatchEvent(new Event('online')); win.dispatchEvent(new Event('feedex-notification-permission')); doc.dispatchEvent(new Event('visibilitychange')); await flush(); assert.equal(reads, 3, 'unmount removes event listeners too');
     // 요청 중 앱이 종료되거나 가려져도 늦은 응답이 새로고침을 일으키지 않는다.
     win.sessionStorage = memory(); let finish;
     load = () => new Promise((resolve) => { finish = resolve; });
@@ -283,6 +294,20 @@ try {
     await flush(); doc.visibilityState = 'hidden'; finish({ ok: true, text: async () => newStyle }); await flush();
     assert.equal(swaps, 1, 'a response received in the background waits');
     hide();
+
+    // 맥·윈도우에서 창을 다시 선택해도 문서의 visibilityState는 계속 visible일 수 있다.
+    win.sessionStorage = memory(); doc.visibilityState = 'visible'; load = undefined; shell = oldShell;
+    const returned = watchAppVersion({ canSwap: () => true, beforeSwap: () => kept++ });
+    await flush();
+    clock += 20_000; doc.dispatchEvent(new Event('wheel'));
+    shell = newStyle; assetsReady = false;
+    win.dispatchEvent(new Event('focus')); await flush();
+    assert.equal(swaps, 1, 'a new HTML document can arrive before its JS/CSS and must not reload the view');
+    assetsReady = true;
+    clock += 20_000; doc.dispatchEvent(new Event('wheel'));
+    win.dispatchEvent(new Event('feedex-notification-permission')); await flush();
+    assert.equal(swaps, 2, 'the native window activation checks before the next minute and does not wait 90 seconds');
+    returned();
   } finally {
     Date.now = previousNow; globalThis.fetch = previousFetch; globalThis.window = previousWindow;
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument); else delete globalThis.document;

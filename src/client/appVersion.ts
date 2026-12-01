@@ -41,8 +41,11 @@ export function runningVersion(doc: Pick<Document, 'querySelectorAll'>): string 
   return versionKey(runningBundle(doc), styles);
 }
 
-// 배포는 드물므로, 자주 나타났다 사라져도 1분에 한 번만 묻는다.
+// 일반 확인은 1분마다, 창 복귀는 연달아 요청하지 않도록 15초 간격을 둔다.
 const CHECK_GAP = 60_000;
+const RETURN_CHECK_GAP = 15_000;
+// 기존 맥·윈도우 앱은 창이 활성화될 때 알림 권한을 다시 읽도록 이 이벤트를 보낸다.
+const NATIVE_WINDOW_ACTIVATED = 'feedex-notification-permission';
 // 같은 번들로 바꾸려고 이미 새로 고쳤는데 아직 옛 번들이면(배포가 퍼지는 중 등) 그동안 다시 고치지 않는다.
 const RETRY_GAP = 10 * 60_000;
 const SWAP_KEY = 'sfeed:app-swap';
@@ -68,15 +71,15 @@ export class AppVersionWatch {
   private running: Promise<void> | null = null;
   constructor(private options: AppVersionOptions) {}
   /** 앱이 보이는 동안 정기적으로, 또는 앱으로 돌아왔을 때 부른다. */
-  check(): Promise<void> {
-    if (!this.running) this.running = this.run().finally(() => { this.running = null; });
+  check(minimumGap = CHECK_GAP): Promise<void> {
+    if (!this.running) this.running = this.run(minimumGap).finally(() => { this.running = null; });
     return this.running;
   }
-  private async run() {
+  private async run(minimumGap: number) {
     const now = (this.options.now ?? Date.now)();
     let next = this.waiting;
     if (!next) {
-      if (now - this.checkedAt < CHECK_GAP) return;
+      if (now - this.checkedAt < minimumGap) return;
       this.checkedAt = now;
       let html: string;
       // 연결이 없으면 다음 확인 때 다시 묻는다.
@@ -120,15 +123,31 @@ export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'be
     canSwap: () => active && document.visibilityState === 'visible' && quietForSwap(Date.now(), lastInput, shownAt) && options.canSwap(),
     reload: () => window.location.reload(),
     loadShell: async () => {
-      const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
+      const response = await fetch(`/?feedex-version-check=${Date.now()}`, { cache: 'no-store', credentials: 'same-origin' });
       if (!response.ok) throw new Error(t(`앱 껍데기 응답 오류 (HTTP ${response.status})`, `Could not load the app (HTTP ${response.status})`));
-      return response.text();
+      const html = await response.text();
+      const next = shellVersion(html);
+      if (!active || document.visibilityState !== 'visible') return '';
+      if (next && next !== current) {
+        // 배포 직후 HTML이 먼저 보이더라도 새 번들과 스타일이 실제로 제공될 때까지 지금 화면을 둔다.
+        const ready = await Promise.all(next.split('|').map(async (path) => {
+          const asset = await fetch(path, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' });
+          const type = asset.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+          return asset.ok && (path.endsWith('.css') ? type === 'text/css' : /^(?:text|application)\/(?:java|ecma)script$/.test(type));
+        }));
+        if (!ready.every(Boolean)) return '';
+      }
+      return html;
     },
   });
   const visible = () => { if (active && document.visibilityState === 'visible') void watch.check(); };
-  const returned = () => { if (document.visibilityState === 'visible') shownAt = Date.now(); visible(); };
+  const returned = () => {
+    if (!active || document.visibilityState !== 'visible') return;
+    shownAt = Date.now();
+    void watch.check(RETURN_CHECK_GAP);
+  };
   const inputs = ['touchstart', 'pointerdown', 'keydown', 'wheel', 'scroll'] as const;
-  const shown = (event: PageTransitionEvent) => { if (event.persisted) visible(); };
+  const shown = (event: PageTransitionEvent) => { if (event.persisted) returned(); };
   let settled: ReturnType<typeof setTimeout> | undefined;
   // 다른 입력칸으로 옮기는 도중에는 새로 고치지 않는다. 새 포커스가 정해진 다음 확인한다.
   const afterInput = () => { clearTimeout(settled); settled = setTimeout(visible, 0); };
@@ -137,7 +156,8 @@ export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'be
   document.addEventListener('focusout', afterInput);
   for (const name of inputs) document.addEventListener(name, input, { passive: true, capture: true });
   window.addEventListener('pageshow', shown);
-  window.addEventListener('focus', visible);
+  window.addEventListener('focus', returned);
+  window.addEventListener(NATIVE_WINDOW_ACTIVATED, returned);
   window.addEventListener('online', visible);
   visible();
   return () => {
@@ -148,7 +168,8 @@ export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'be
     document.removeEventListener('focusout', afterInput);
     for (const name of inputs) document.removeEventListener(name, input, { capture: true });
     window.removeEventListener('pageshow', shown);
-    window.removeEventListener('focus', visible);
+    window.removeEventListener('focus', returned);
+    window.removeEventListener(NATIVE_WINDOW_ACTIVATED, returned);
     window.removeEventListener('online', visible);
   };
 }
