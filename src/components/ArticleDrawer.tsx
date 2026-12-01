@@ -1700,13 +1700,23 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
         </nav>
         {shareDialogOpen && <dialog ref={shareDialogRef} aria-label={t('공유 방법', 'Share options')} onCancel={(event) => { event.preventDefault(); closeShareDialog(); }}
           onClick={(event) => { if (event.target === event.currentTarget) closeShareDialog(); }}
-          className={`feedex-desktop-share-menu fixed inset-0 m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-sm overflow-y-auto rounded-2xl border text-sm shadow-2xl backdrop:bg-black/45 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}>
-          <div className="p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-semibold">{t('글 공유', 'Share article')}</h2>
-              <button type="button" aria-label={t('공유 닫기', 'Close share')} className="rounded-lg p-2 hover:bg-emerald-500/10" onClick={closeShareDialog}><X size={17} /></button>
+          className={`feedex-desktop-share-menu fixed inset-0 m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border text-sm shadow-2xl backdrop:bg-black/45 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}>
+          <div className="p-5">
+            <div className="mb-3 flex items-center gap-1">
+              <h2 className="mr-auto text-base font-semibold">{shareEditing ? t('공유 메뉴 편집', 'Edit share menu') : t('글 공유', 'Share article')}</h2>
+              {/* 편집은 메뉴 항목과 섞이지 않게 제목 줄에 작은 아이콘으로 둔다. */}
+              {!shareEditing && <button type="button" aria-label={t('공유 메뉴 편집', 'Edit share menu')} title={t('공유 메뉴 편집', 'Edit share menu')} className="feedex-share-head-icon" onClick={() => setShareEditing(true)}><Pencil size={15} aria-hidden="true" /></button>}
+              <button type="button" aria-label={t('공유 닫기', 'Close share')} className="feedex-share-head-icon" onClick={closeShareDialog}><X size={17} /></button>
             </div>
-            <div className="grid gap-1 min-[350px]:grid-cols-2">{shareOptions(closeShareDialog)}</div>
+            {/* 무엇을 공유하는지 보이게 글 제목과 사이트를 먼저 보여 준다. */}
+            {!shareEditing && <div className="feedex-share-preview">
+              {article.thumbnail_url && <img src={article.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+              <div>
+                <strong>{article.title.replace(/^(?:RT by|R to) @[a-z\d_]{1,15}:\s*/i, '')}</strong>
+                <small>{(() => { try { return new URL(article.url).hostname.replace(/^www\./, ''); } catch { return article.feed_title; } })()}</small>
+              </div>
+            </div>}
+            <div className={shareEditing ? 'grid gap-1' : 'feedex-share-tiles'}>{shareOptions(closeShareDialog, true)}</div>
           </div>
         </dialog>}
         {isMobile && mobileMenu && <>
