@@ -2137,9 +2137,10 @@ export const App: React.FC = () => {
           <p>{directKey(directConfirm.feed_id) === 'x-accounts'
             ? t('‘항상’을 선택하면 앞으로 X 계정 피드의 글은 원문에서 바로 열려요.', 'Choose “Always” to open future posts from X account feeds on X.')
             : t('‘항상’을 선택하면 앞으로 이 피드의 글은 원문에서 바로 열려요.', 'Choose “Always” to open future articles from this feed on the original site.')}</p>
+          {/* 되돌릴 때 고를 메뉴 이름은 눈에 띄게 굵게 쓴다. */}
           <p className="mt-2">{desktopArticleLinks
-            ? t('되돌리려면 목록에서 글을 우클릭해 ‘앱에서 열기’를 고르세요.', 'To undo, right-click an article in the list and choose “Open in FeedEx”.')
-            : t('되돌리려면 글을 길게 눌러 ‘앱에서 열기’를 고르세요.', 'To undo, long-press an article and choose “Open in FeedEx”.')}</p>
+            ? <>{t('되돌리려면 목록에서 글을 우클릭해 ', 'To undo, right-click an article in the list and choose ')}<strong className="font-semibold">{t('‘앱에서 열기’', '“Open in FeedEx”')}</strong>{t('를 고르세요.', '.')}</>
+            : <>{t('되돌리려면 글을 길게 눌러 ', 'To undo, long-press an article and choose ')}<strong className="font-semibold">{t('‘앱에서 열기’', '“Open in FeedEx”')}</strong>{t('를 고르세요.', '.')}</>}</p>
         </ConfirmDialog>
       )}
       {deleteTarget && (
