@@ -48,7 +48,7 @@ import { MobileHeader, MobileDock, type LibraryTab } from './components/MobileCh
 import { MobileLibrary } from './components/MobileLibrary';
 import { ReaderCache, articlePageKey, updateCounts, updateSubscription, type ArticlePage } from './client/readerCache';
 import { feedCacheVersion, preloadArticleQueries, ReaderPreloader } from './client/readerPreload';
-import { filteredPage, matchesPage, mergeOldestWindow, sameListOtherTab } from './client/syncPages';
+import { filteredPage, insertArticleInOrder, matchesPage, mergeOldestWindow, sameListOtherTab } from './client/syncPages';
 import { usePullRefresh } from './client/pullRefresh';
 import { keepResumePoint, startedAfterUpdate, startListAtTop, takeResumePoint, watchAppVersion } from './client/appVersion';
 import { askLink, copyText, openAsk, tookExternalTrip, type AskService } from './client/share';
@@ -196,10 +196,10 @@ export const App: React.FC = () => {
       && (!activeFeedId || current.feed_id === activeFeedId)
       && (!activeFolderId || folderFeeds.includes(current.feed_id));
     if (matches && (!filterAllFeeds || !excludedFeedSet.has(current.feed_id))) {
-      return [current, ...base];
+      return insertArticleInOrder(base, current, articleSort);
     }
     return base;
-  }, [articles, filterAllFeeds, excludedFeedSet, selectedArticleId, activeScope, activeFolderId, activeFeedId, subscriptions]);
+  }, [articles, filterAllFeeds, excludedFeedSet, selectedArticleId, activeScope, activeFolderId, activeFeedId, subscriptions, articleSort]);
   const { blocked: blockedArticles, visible: unblockedArticles } = useMemo(() => {
     const blocked: ArticleItem[] = [], visible: ArticleItem[] = [];
     for (const article of includedArticles) (isBlockedArticle(article) ? blocked : visible).push(article);
@@ -279,9 +279,9 @@ export const App: React.FC = () => {
 
   // 맥 앱·탭·홈 화면 앱에서 새 배포를 정기적으로 확인하고 자동 반영한다(appVersion.ts).
   // 바꾸기 직전에 지금 보던 목록과 글, 스크롤 위치를 남긴다.
-  const resumeSource = useRef({ account: '', scope: activeScope, folderId: activeFolderId, feedId: activeFeedId, search: searchQuery, saved: savedOnly, unread: unreadOnly, articleId: selectedArticleId });
+  const resumeSource = useRef({ account: '', scope: activeScope, folderId: activeFolderId, feedId: activeFeedId, search: searchQuery, saved: savedOnly, unread: unreadOnly, sort: articleSort, articleId: selectedArticleId });
   const leavingListForOriginal = useRef(false);
-  resumeSource.current = { account: user?.id ?? '', scope: activeScope, folderId: activeFolderId, feedId: activeFeedId, search: searchQuery, saved: savedOnly, unread: unreadOnly, articleId: selectedArticleId };
+  resumeSource.current = { account: user?.id ?? '', scope: activeScope, folderId: activeFolderId, feedId: activeFeedId, search: searchQuery, saved: savedOnly, unread: unreadOnly, sort: articleSort, articleId: selectedArticleId };
   // 지금 보던 목록과 글, 스크롤 위치를 이 탭에 남긴다. 새 배포로 바꿀 때, 새로고침할 때와 원문을 읽으러 이 창을 떠날 때 쓴다.
   const saveResumePoint = useCallback((original = false) => {
     const source = resumeSource.current; if (!source.account) return;
@@ -370,6 +370,7 @@ export const App: React.FC = () => {
     if (!user || authChecking || resumeChecked.current) return;
     resumeChecked.current = true;
     const point = takeResumePoint(user.id); if (!point) return;
+    if (point.sort) setArticleSort(point.sort);
     if (!isMobile) {
       setActiveScope(point.scope); setActiveFolderId(point.folderId); setActiveFeedId(point.feedId);
       setSearchQuery(point.search); setSavedOnly(point.saved);

@@ -27,7 +27,7 @@ for (const [key, value] of Object.entries(globals)) Object.defineProperty(global
 
 try {
   const { UnreadSession } = await vite.ssrLoadModule('/src/client/unreadSession.ts');
-  const { filteredPage, mergeOldestWindow, matchesPage } = await vite.ssrLoadModule('/src/client/syncPages.ts');
+  const { insertArticleInOrder, mergeOldestWindow } = await vite.ssrLoadModule('/src/client/syncPages.ts');
   const { parseXPost } = await vite.ssrLoadModule('/src/client/xTimeline.ts');
 
   // 1. UnreadSession sort safety with missing/undefined published_at or id
@@ -47,6 +47,14 @@ try {
   const cache = new Map(dummyArticles.map((a) => [a.id, a]));
   const merged = mergeOldestWindow(qs, dummyArticles.slice(0, 1), dummyArticles, cache, false);
   assert.ok(Array.isArray(merged));
+
+  const older = { ...dummyArticles[0], id: 'older' };
+  const current = { ...older, id: 'selected', published_at: '2026-11-02T00:00:00Z' };
+  const newer = { ...current, id: 'newer', published_at: '2026-11-03T00:00:00Z' };
+  const sameTime = { ...current, id: 'tie' };
+  assert.deepEqual(insertArticleInOrder([newer, sameTime, older], current, 'newest'), [newer, sameTime, current, older]);
+  assert.deepEqual(insertArticleInOrder([older, sameTime, newer], current, 'oldest'), [older, current, sameTime, newer]);
+  assert.deepEqual(insertArticleInOrder([newer, sameTime], older, 'newest'), [newer, sameTime, older]);
 
   // 3. parseXPost safety with null/undefined title and attributes
   const emptyArticle = { id: 'x-empty', feed_id: 'fx', url: '', title: undefined, published_at: '', is_read: false, is_saved: false };

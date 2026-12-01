@@ -183,6 +183,7 @@ export interface ResumePoint {
   search: string;
   saved: boolean;
   unread?: boolean;
+  sort?: 'newest' | 'oldest';
   articleId: string | null;
   listScroll: number;
   readerScroll: number;
@@ -227,5 +228,6 @@ export function takeResumePoint(account: string, now = Date.now(), storage = ses
   const scroll = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
   const folderId = id(point.folderId), feedId = id(point.feedId), articleId = id(point.articleId);
   if (!['all', 'today', 'saved', 'folder', 'feed'].includes(point.scope as string) || typeof point.search !== 'string' || folderId === undefined || feedId === undefined || articleId === undefined) return null;
-  return { account, at: point.at, scope: point.scope as ScopeType, folderId, feedId, search: point.search.slice(0, 500), saved: point.saved === true, ...(typeof point.unread === 'boolean' ? { unread: point.unread } : {}), articleId, listScroll: scroll(point.listScroll), readerScroll: scroll(point.readerScroll), ...(point.original === true ? { original: true } : {}) };
+  const sort = point.sort === 'newest' || point.sort === 'oldest' ? point.sort : undefined;
+  return { account, at: point.at, scope: point.scope as ScopeType, folderId, feedId, search: point.search.slice(0, 500), saved: point.saved === true, ...(typeof point.unread === 'boolean' ? { unread: point.unread } : {}), ...(sort ? { sort } : {}), articleId, listScroll: scroll(point.listScroll), readerScroll: scroll(point.readerScroll), ...(point.original === true ? { original: true } : {}) };
 }

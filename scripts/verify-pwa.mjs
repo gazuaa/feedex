@@ -319,6 +319,10 @@ try {
   keepResumePoint(point, place);
   assert.deepEqual(takeResumePoint('reader', now + 3000, place), point);
   assert.equal(takeResumePoint('reader', now + 3000, place), null, 'the place is used once');
+  keepResumePoint({ ...point, sort: 'oldest' }, place);
+  assert.deepEqual(takeResumePoint('reader', now + 3000, place), { ...point, sort: 'oldest' });
+  keepResumePoint({ ...point, sort: 'invalid' }, place);
+  assert.deepEqual(takeResumePoint('reader', now + 3000, place), point);
   keepResumePoint(point, place); assert.equal(takeResumePoint('reader', now + 3 * 60_000, place), null, 'an old place is ignored');
   keepResumePoint({ ...point, scope: 'admin', articleId: { id: 1 } }, place); assert.equal(takeResumePoint('reader', now + 1000, place), null, 'malformed places are ignored');
   keepResumePoint({ ...point, listScroll: -5, readerScroll: 'x' }, place);

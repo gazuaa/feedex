@@ -33,6 +33,13 @@ const order = (a: ArticleItem, b: ArticleItem) => {
   const idA = a?.id || '', idB = b?.id || '';
   return pubB.localeCompare(pubA) || idB.localeCompare(idA);
 };
+// 목록에서 빠진 선택 글만 정렬 위치에 넣고 이미 불러온 행들의 순서는 유지한다.
+export function insertArticleInOrder(rows: ArticleItem[], article: ArticleItem, sort: 'newest' | 'oldest'): ArticleItem[] {
+  const direction = sort === 'oldest' ? -1 : 1;
+  const index = rows.findIndex((row) => direction * order(article, row) < 0);
+  if (index < 0) return [...rows, article];
+  return [...rows.slice(0, index), article, ...rows.slice(index)];
+}
 // 같은 목록에서 탭(전체·안 읽음·저장)만 바꿀 때, 이미 받은 글로 새 탭의 목록을 먼저 그린다. 서버 답이 오면 그것으로 바꾼다.
 export function filteredPage(query: URLSearchParams, pool: Iterable<ArticleItem>, now = Date.now()): ArticleItem[] {
   const compare = query.get('sort') === 'oldest' ? (a: ArticleItem, b: ArticleItem) => -order(a, b) : order;
