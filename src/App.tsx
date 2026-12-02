@@ -26,6 +26,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { ArticleList } from './components/ArticleList';
 import { LoadMoreArticles } from './components/LoadMoreArticles';
 import { ArticleDrawer } from './components/ArticleDrawer';
+import { ArticleShareMenu } from './components/ArticleShareMenu';
 import { XPostPanel, type XPostTarget } from './components/XPostPanel';
 import { ResizableWorkspace } from './components/ResizableWorkspace';
 import { DiscoverModal } from './components/DiscoverModal';
@@ -184,6 +185,7 @@ export const App: React.FC = () => {
   const [historyFeed, setHistoryFeed] = useState<{ accountId: string; feed: SubscriptionItem } | null>(null);
   const [builderEditor, setBuilderEditor] = useState<{ accountId: string; id: string } | null>(null);
   const [blockDialog, setBlockDialog] = useState<{ accountId: string; article: ArticleItem | null } | null>(null);
+  const [shareFromList, setShareFromList] = useState<{ accountId: string; article: ArticleItem } | null>(null);
   const filterAllFeeds = activeScope === 'all' && !savedOnly;
   const excludedSubscriptionCount = subscriptions.filter(feed => excludedFeedSet.has(feed.feed_id)).length;
   const includedArticles = useMemo(() => {
@@ -328,7 +330,7 @@ export const App: React.FC = () => {
 
   const forgetListAnchor = useListAnchor(articleListRef, visibleArticles, `${activeScope}:${activeFolderId}:${activeFeedId}:${unreadOnly}:${savedOnly}:${committedSearch}:${articleSort}`);
   useEffect(() => { setShowBlockedArticles(false); }, [user?.id, activeScope, activeFolderId, activeFeedId]);
-  useEffect(() => { setBlockDialog(null); setBuilderEditor(null); setHistoryFeed(null); setRenameFeed(null); }, [user?.id]);
+  useEffect(() => { setBlockDialog(null); setBuilderEditor(null); setHistoryFeed(null); setRenameFeed(null); setShareFromList(null); }, [user?.id]);
 
   useLayoutEffect(() => {
     for (const article of articles) articleCache.current.set(article.id, article);
@@ -1841,8 +1843,7 @@ export const App: React.FC = () => {
         { id: 'save', label: article.is_saved ? t('저장 취소', "Remove bookmark") : t('나중에 읽기', "Read later"), run: () => handleUpdateArticleState(latest(), { isSaved: !latest().is_saved }) },
       );
       group(
-        // 휴대폰에서만 보인다(컴퓨터의 시스템 공유는 쓸모가 적다). 리트윗 표시(RT by @…)는 빼고 공유한다. 닫으면 아무것도 하지 않는다.
-        phone && typeof navigator.share === 'function' && { id: 'share', label: t('공유', "Share"), quick: t('공유', 'Share'), run: () => navigator.share({ title: article.title.replace(/^(?:RT by|R to) @[a-z\d_]{1,15}:\s*/i, ''), url: article.url }).catch((error) => { if (!(error instanceof Error && error.name === 'AbortError')) handleCopyLink(article.url); }) },
+        isMobile && { id: 'share', label: t('공유', 'Share'), quick: t('공유', 'Share'), run: () => setShareFromList({ accountId: user.id, article: latest() }) },
         { id: 'copy-link', label: t('링크 복사', "Copy link"), quick: t('링크', 'Link'), run: () => handleCopyLink(article.url) },
         { id: 'grok', label: t('Grok에 묻기', "Ask Grok"), quick: 'Grok', run: () => ask('grok') },
         { id: 'chatgpt', label: t('ChatGPT에 묻기', "Ask ChatGPT"), quick: 'ChatGPT', run: () => ask('chatgpt') },
@@ -1900,6 +1901,8 @@ export const App: React.FC = () => {
         const folder = target.folderId ? folders.find((item) => item.id === target.folderId) : null;
         return folder ? { title: folder.name } : null;
       }} />
+      {shareFromList?.accountId === user.id && <ArticleShareMenu article={shareFromList.article} isDark={isDark} isMobile={isMobile}
+        onClose={() => setShareFromList(null)} onCopyLink={() => handleCopyLink(shareFromList.article.url)} onNotice={setNotice} />}
       <ResizableWorkspace
         key={user.id}
         userId={user.id}

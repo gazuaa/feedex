@@ -18,12 +18,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   Share2,
-  Mail,
-  MessageSquare,
   Link2,
-  Send,
-  Pencil,
-  AtSign,
   RotateCw,
   X,
   Languages,
@@ -40,13 +35,7 @@ import { useMobileViewport, useScrollChrome, framedCopy } from '../client/mobile
 import { useStatusBarTap } from '../client/statusBarTap';
 import { sanitizeReaderMarkup } from '../client/articleMarkup';
 import { isCurrentSummary } from '../shared/aiSummary';
-import { askLink, isAppleTouch, openAppLink, openAsk, openClosingOnReturn, shareLinks, slapAppLink, type AskService } from '../client/share';
-import { orderShareItems, readShareMenu, saveShareMenu } from '../client/shareMenu';
-import { ShareMenuEditor, type ShareMenuItem } from './ShareMenuEditor';
-import { ChatGptLogo } from './ChatGptLogo';
-import { ClaudeLogo } from './ClaudeLogo';
-import { GeminiLogo } from './GeminiLogo';
-import { GrokLogo } from './GrokLogo';
+import { ArticleShareMenu } from './ArticleShareMenu';
 import { dropArticleChrome, titleKey } from '../shared/articleChrome';
 import { bindWebPager } from '../client/webPager';
 import { leavesForOriginal, mobileOriginalArticle, opensOriginalSeparately } from '../client/originalWindow';
@@ -65,7 +54,7 @@ import { useXPostFrame, useXReadingCarry, useYouTubeCopyFrame, type XQuoteHint }
 import { youtubeEmbedSrc } from '../shared/youtubeEmbed';
 import { bindArticleImages, bodyShowsImage } from '../client/articleImages';
 import { shownThumbnail } from '../client/thumbnails';
-import { inNativeApp, nativeBridge, nativeFeatures, nativePlatform, useNativeArticle } from '../client/nativeApp';
+import { inNativeApp, nativeBridge, useNativeArticle } from '../client/nativeApp';
 import { t, locale } from '../shared/i18n';
 
 const VIEW_MODES = [
@@ -315,9 +304,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const summaryScope = `${accountId}:${article?.id || ''}`;
   const currentSummaryScope = useRef(summaryScope); currentSummaryScope.current = summaryScope;
   const [summaryError, setSummaryError] = useState('');
-  // 공유 메뉴의 순서·숨김 설정과 편집 중인지. 메뉴를 닫으면 편집도 끝난다.
-  const [shareMenu, setShareMenu] = useState(readShareMenu);
-  const [shareEditing, setShareEditing] = useState(false);
   // '요약'으로 연 글은 요약을 바로 펼친다(저장된 요약이 없으면 새로 만든다). 요약 함수는 아래에서 정해 참조로 부른다.
   const openSummary = useRef<() => void>(() => {});
   const summarizeNow = useRef(summarizeOnOpen); summarizeNow.current = summarizeOnOpen;
@@ -402,19 +388,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     }
   }, [xWaiting, holdingPreview]);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const shareDialogRef = useRef<HTMLDialogElement>(null);
-  const closeShareDialog = () => { setShareDialogOpen(false); setShareEditing(false); };
+  const closeShareDialog = () => setShareDialogOpen(false);
   useEffect(() => { setShareDialogOpen(false); }, [article?.id]);
-  useLayoutEffect(() => {
-    const dialog = shareDialogRef.current;
-    if (!shareDialogOpen || !dialog) return;
-    dialog.showModal();
-    // showModal은 첫 버튼(편집 연필)에 포커스를 줘서 열자마자 연필에 테두리가 켜졌다. 창 자체에 포커스를 둔다.
-    dialog.focus();
-    return () => { dialog.close(); };
-  }, [shareDialogOpen]);
   const [mobileMenu, setMobileMenu] = useState<'tools' | 'assist' | 'share' | null>(null);
-  const closeMobileMenu = () => { setMobileMenu(null); setShareEditing(false); };
+  const closeMobileMenu = () => setMobileMenu(null);
   const openShare = () => {
     if (isMobile && !inNativeApp() && window.matchMedia('(pointer: coarse)').matches) setMobileMenu('share');
     else setShareDialogOpen(true);
@@ -885,130 +862,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       : article.content_html || `<p>${article.summary || article.title}</p>`;
 
 
-  /**
-   * 휴대폰의 시스템 공유(카카오톡 등). 누른 그 순간에 바로 열어야 하므로 메뉴를 닫기 전에 부른다.
-   * 열지 못하면(지원하지 않거나 막힌 경우) 아무 일도 없던 것처럼 끝내지 않고 링크를 복사해 둔다.
-   */
-  const shareWithDevice = (close: () => void) => {
-    let shared: Promise<void>;
-    try { shared = navigator.share({ title: article.title, url: article.url }); }
-    catch (error) { shared = Promise.reject(error); }
-    close();
-    void shared.catch((error) => {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      if (shownArticleId.current === article.id) onCopyLink(article);
-    });
-  };
-  /**
-   * Grok에 묻기. 질문을 채운 grok.com 웹을 연다. 휴대폰에서 grok.com을 바로 열면 Grok 앱으로 넘어가며 질문이 빠지므로
-   * 피드엑스의 중간 페이지(/grok.html)를 열고, 그 페이지가 스크립트로 grok.com에 넘긴다(앱으로 가로채이지 않는다).
-   */
-  // AI에 묻기. 컴퓨터와 맥·윈도우 앱은 질문을 채운 주소를 열고, 휴대폰은 앱으로 넘기는 방식을 쓴다(client/share.ts의 openAsk).
-  const askAI = (service: AskService, close: () => void) => {
-    const phone = isMobile && window.matchMedia?.('(pointer: coarse)').matches === true;
-    if (!phone || nativeBridge()) { openShareLink(askLink(service, article.url, false), close); return; }
-    openAsk(service, article.url, true, opensOriginalSeparately());
-    close();
-  };
-  const openShareLink = (url: string, close: () => void, linkEvent?: React.MouseEvent<HTMLAnchorElement>) => {
-    const bridge = nativeBridge();
-    if (bridge && url.startsWith('https://')) {
-      linkEvent?.preventDefault();
-      bridge.postMessage({ type: 'openExternal', url });
-    } else if (!bridge && url.startsWith('https://') && opensOriginalSeparately()) {
-      // 아이폰 홈 화면 앱: 공유 링크가 다른 앱으로 넘어가도 돌아왔을 때 빈 창이 남지 않게 한다.
-      linkEvent?.preventDefault();
-      if (!openClosingOnReturn(url)) window.open(url, '_blank', 'noopener,noreferrer');
-    } else if (linkEvent) {
-      // 사용자가 누른 원래 링크를 브라우저나 운영체제가 연다.
-      window.setTimeout(close, 0);
-      return;
-    } else {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-    close();
-  };
-  /**
-   * 텔레그램으로 공유. 아이폰·아이패드는 텔레그램 앱 주소로 바로 연다. t.me 주소는 홈 화면 앱에서 앱 안 사파리 창으로 열려
-   * 텔레그램으로 넘어간 뒤 돌아오면 빈 흰 창이 남는다. 앱이 열리지 않으면(설치 안 됨) 예전처럼 t.me로 연다.
-   */
-  const shareToTelegram = (links: ReturnType<typeof shareLinks>, close: () => void) => {
-    if (nativeBridge() || !isAppleTouch(navigator.userAgent, navigator.maxTouchPoints)) { openShareLink(links.telegram, close); return; }
-    close();
-    openAppLink(links.telegramApp, () => { if (!(opensOriginalSeparately() && openClosingOnReturn(links.telegram))) window.open(links.telegram, '_blank', 'noopener,noreferrer'); }, window, 2500);
-  };
-  /**
-   * Slap에 공유. 같은 이메일 앞으로 Slap에 기사를 맡긴다. 그러면 Slap을 어디서 열든(아이폰 홈 화면 앱 포함) 공유 창이 뜬다.
-   * 그리고 기기에 맞게 Slap을 연다. 데스크톱은 설치한 Slap 앱을 전용 주소(web+slap:)로 바로 연다. 전용 주소에도 기사를 실어,
-   * 맡기기에 실패해도 앱이 열리면 공유 창이 뜬다.
-   * 아이폰·아이패드의 홈 화면 Slap 앱은 링크로 열 수 없으므로, 누른 그 순간 링크 그대로 사파리에서 Slap 공유 창을 연다.
-   * 맡기기를 기다린 뒤 열면 사용자의 누름으로 인정되지 않아 막힌다. 사파리의 Slap은 주소로 받은 공유와 같은 맡긴 공유를 비운다.
-   */
-  const shareToSlap = async (close: () => void, linkEvent: React.MouseEvent<HTMLAnchorElement>) => {
-    const bridge = nativeBridge();
-    const appleTouch = !bridge && isAppleTouch(navigator.userAgent, navigator.maxTouchPoints);
-    if (!appleTouch) linkEvent.preventDefault();
-    close();
-    const target = { title: article.title.replace(/^(?:RT by|R to) @[a-z\d_]{1,15}:\s*/i, ''), url: article.url };
-    const web = shareLinks(target).slap, app = slapAppLink(target);
-    const left = await apiRequest<{ ok: boolean }>(`/api/articles/${article.id}/slap`, { method: 'POST', body: '{}' }).then(() => true, () => false);
-    if (appleTouch) return;
-    if (bridge) {
-      // 맥·윈도우 앱: 이 컴퓨터에 설치한 Slap 앱이 있으면 그것을, 없으면 기본 브라우저의 Slap을 연다. 예전 앱은 브라우저로 연다.
-      bridge.postMessage(nativeFeatures().includes('openSlap') ? { type: 'openSlap', url: app, fallback: web } : { type: 'openExternal', url: web });
-      return;
-    }
-    // 안드로이드: 설치한 Slap 앱이 Slap 주소를 받아 연다.
-    if (window.matchMedia?.('(pointer: coarse)').matches) { window.open(web, '_blank', 'noopener,noreferrer'); return; }
-    openAppLink(app, () => onNotice(left ? t('Slap 앱이 열리지 않았어요. Slap을 열면 공유 창이 떠요.', 'The Slap app didn’t open. Open Slap to see the share sheet.') : t('Slap 앱이 열리지 않았어요. Chrome이나 Edge에 Slap 앱을 설치했는지 확인해 주세요.', 'The Slap app didn’t open. Check that the Slap app is installed in Chrome or Edge.')));
-  };
-  /**
-   * 공유 방법: 링크 복사 → Slap과 공유 사이트 → 이메일. 휴대폰(터치 화면)에서는 시스템 공유를 맨 위에 둔다.
-   * 컴퓨터의 시스템 공유는 이메일 정도만 떠서 쓸모가 없으므로 데스크톱과 데스크톱 앱에서는 보이지 않는다.
-   * 맥 앱은 메일 주소(mailto)를 열지 않으므로 이메일 공유를 뺀다.
-   */
-  /** `editOutside`면 편집 아이콘을 목록 안에 두지 않는다(휴대폰 메뉴는 상자 바깥 위에 따로 띄운다). */
-  const shareOptions = (close: () => void, editOutside = false) => {
-    const option = 'flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-left hover:bg-emerald-500/10';
-    // 리트윗 표시(RT by @…)는 빼고 공유한다. Slap 링크는 아이폰에서 그대로 열리므로 공유 창과 같은 제목을 쓴다.
-    const links = shareLinks({ title: article.title.replace(/^(?:RT by|R to) @[a-z\d_]{1,15}:\s*/i, ''), url: article.url });
-    const phoneShare = isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-      && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
-    // 공유 방법 목록. 순서와 숨김은 사용자가 '편집'에서 바꾸고 이 기기에 남는다(client/shareMenu.ts).
-    // 휴대폰(터치 화면)만 시스템 공유를 둔다. 컴퓨터의 시스템 공유는 이메일 정도만 떠서 쓸모가 없다. 맥 앱은 메일 주소를 열지 않으므로 이메일을 뺀다.
-    // 기사 공유 메뉴의 버튼이 소셜 위젯을 숨기는 링크 선택자에 걸리지 않게 X 등은 버튼으로 둔다.
-    const entries = ([
-      phoneShare && { id: 'device', label: t('다른 앱으로 공유', 'Share to another app'), icon: <Share2 size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => shareWithDevice(close)}><Share2 size={16} aria-hidden="true" />{t('다른 앱으로 공유', 'Share to another app')}</button> },
-      { id: 'copy-link', label: t('링크 복사', 'Copy link'), icon: <Link2 size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => { onCopyLink(article); close(); }}><Link2 size={16} aria-hidden="true" />{t('링크 복사', 'Copy link')}</button> },
-      { id: 'slap', label: t('Slap에 공유', 'Share to Slap'), icon: <MessageSquare size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(close, event)}><MessageSquare size={16} aria-hidden="true" />{t('Slap에 공유', 'Share to Slap')}</a> },
-      { id: 'x', label: t('X에 공유', 'Share to X'), icon: <ExternalLink size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => openShareLink(links.x, close)}><ExternalLink size={16} aria-hidden="true" />{t('X에 공유', 'Share to X')}</button> },
-      { id: 'grok', label: t('Grok에 묻기', 'Ask Grok'), icon: <GrokLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('grok', close)}><GrokLogo />{t('Grok에 묻기', 'Ask Grok')}</button> },
-      { id: 'chatgpt', label: t('ChatGPT에 묻기', 'Ask ChatGPT'), icon: <ChatGptLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('chatgpt', close)}><ChatGptLogo />{t('ChatGPT에 묻기', 'Ask ChatGPT')}</button> },
-      { id: 'claude', label: t('Claude에 묻기', 'Ask Claude'), icon: <ClaudeLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('claude', close)}><ClaudeLogo />{t('Claude에 묻기', 'Ask Claude')}</button> },
-      { id: 'gemini', label: t('Gemini에 묻기', 'Ask Gemini'), icon: <GeminiLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('gemini', close)}><GeminiLogo />{t('Gemini에 묻기', 'Ask Gemini')}</button> },
-      { id: 'threads', label: t('Threads에 공유', 'Share to Threads'), icon: <AtSign size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.threads} target="_blank" rel="noopener noreferrer" onClick={(event) => openShareLink(links.threads, close, event)}><AtSign size={16} aria-hidden="true" />{t('Threads에 공유', 'Share to Threads')}</a> },
-      { id: 'telegram', label: t('텔레그램으로 공유', 'Share to Telegram'), icon: <Send size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => shareToTelegram(links, close)}><Send size={16} aria-hidden="true" />{t('텔레그램으로 공유', 'Share to Telegram')}</button> },
-      nativePlatform() !== 'mac' && { id: 'email', label: t('이메일로 공유', 'Share by email'), icon: <Mail size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.email} onClick={(event) => openShareLink(links.email, close, event)}><Mail size={16} aria-hidden="true" />{t('이메일로 공유', 'Share by email')}</a> },
-    ] as (false | (ShareMenuItem & { node: React.ReactNode }))[]).filter((entry): entry is ShareMenuItem & { node: React.ReactNode } => Boolean(entry));
-    const ordered = orderShareItems(entries, shareMenu.order);
-    if (shareEditing) return <ShareMenuEditor items={ordered} hidden={shareMenu.hidden}
-      onChange={(order, hidden) => { const next = { order, hidden }; setShareMenu(next); saveShareMenu(next); }} onDone={() => setShareEditing(false)} />;
-    return <>
-      {ordered.filter((entry) => !shareMenu.hidden.includes(entry.id)).map((entry) => <React.Fragment key={entry.id}>{entry.node}</React.Fragment>)}
-      {/* 편집은 메뉴 항목처럼 보이지 않게 작은 아이콘으로 둔다. 메뉴의 줄 스타일이 붙지 않게 한 겹 감싼다. */}
-      {!editOutside && <div className="feedex-share-edit"><button type="button" aria-label={t('공유 메뉴 편집', 'Edit share menu')} title={t('공유 메뉴 편집', 'Edit share menu')} onClick={() => setShareEditing(true)}><Pencil size={14} aria-hidden="true" /></button></div>}
-    </>;
+  const copySharedArticle = () => {
+    if (shownArticleId.current === article.id) onCopyLink(article);
   };
 
   // 웹 보기에서 사이트 위에 접을 수 있는 요약 칸과 번역 안내 칸. 요약이 길면 그 칸 안에서 스크롤한다.
@@ -1700,27 +1555,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <button aria-label={t('번역 및 AI 요약', 'Translation and AI summary')} aria-expanded={mobileMenu === 'assist'} onClick={() => setMobileMenu('assist')}>{translating || summarizing ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}</button>
           </div>
         </nav>
-        {shareDialogOpen && <dialog ref={shareDialogRef} tabIndex={-1} aria-label={t('공유 방법', 'Share options')} onCancel={(event) => { event.preventDefault(); closeShareDialog(); }}
-          onClick={(event) => { if (event.target === event.currentTarget) closeShareDialog(); }}
-          className={`feedex-desktop-share-menu fixed inset-0 m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border text-sm shadow-2xl backdrop:bg-black/45 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'}`}>
-          <div className="p-5">
-            <div className="mb-3 flex items-center gap-1">
-              <h2 className="mr-auto text-base font-semibold">{shareEditing ? t('공유 메뉴 편집', 'Edit share menu') : t('글 공유', 'Share article')}</h2>
-              {/* 편집은 메뉴 항목과 섞이지 않게 제목 줄에 작은 아이콘으로 둔다. */}
-              {!shareEditing && <button type="button" aria-label={t('공유 메뉴 편집', 'Edit share menu')} title={t('공유 메뉴 편집', 'Edit share menu')} className="feedex-share-head-icon" onClick={() => setShareEditing(true)}><Pencil size={15} aria-hidden="true" /></button>}
-              <button type="button" aria-label={t('공유 닫기', 'Close share')} className="feedex-share-head-icon" onClick={closeShareDialog}><X size={17} /></button>
-            </div>
-            {/* 무엇을 공유하는지 보이게 글 제목과 사이트를 먼저 보여 준다. */}
-            {!shareEditing && <div className="feedex-share-preview">
-              {article.thumbnail_url && <img src={article.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-              <div>
-                <strong>{article.title.replace(/^(?:RT by|R to) @[a-z\d_]{1,15}:\s*/i, '')}</strong>
-                <small>{(() => { try { return new URL(article.url).hostname.replace(/^www\./, ''); } catch { return article.feed_title; } })()}</small>
-              </div>
-            </div>}
-            <div className={shareEditing ? 'grid gap-1' : 'feedex-share-tiles'}>{shareOptions(closeShareDialog, true)}</div>
-          </div>
-        </dialog>}
+        {shareDialogOpen && <ArticleShareMenu article={article} isDark={isDark} isMobile={isMobile} onClose={closeShareDialog} onCopyLink={copySharedArticle} onNotice={onNotice} />}
         {isMobile && mobileMenu && <>
           <button type="button" className="feedex-reader-menu-backdrop" aria-label={t('메뉴 닫기', 'Close menu')} onClick={closeMobileMenu} />
           {mobileMenu === 'tools' ? <div className="feedex-mobile-reader-menu" aria-label={t('본문 도구', 'Article tools')}>
@@ -1731,13 +1566,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <p className="feedex-mobile-menu-label">{siteShown ? t('사이트 확대·축소', 'Site zoom') : t('글자 크기', 'Text size')}</p>
             {sizeControl('feedex-mobile-zoom')}
             <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{t('원문 사이트 열기', 'Open original site')}</a>
-          </div> : mobileMenu === 'share' ? <div className="feedex-mobile-share-wrap">
-            {/* 편집 아이콘은 메뉴 상자 바깥 위에 작게 띄워 항목 줄과 섞이지 않게 한다. */}
-            {!shareEditing && <button type="button" className="feedex-mobile-share-edit" aria-label={t('공유 메뉴 편집', 'Edit share menu')} title={t('공유 메뉴 편집', 'Edit share menu')} onClick={() => setShareEditing(true)}><Pencil size={14} aria-hidden="true" /></button>}
-            <div role="group" className="feedex-mobile-reader-menu feedex-mobile-assist-menu feedex-mobile-share-menu" aria-label={t('공유 방법', 'Share options')}>
-              {shareOptions(closeMobileMenu, true)}
-            </div>
-          </div> : <div className="feedex-mobile-reader-menu feedex-mobile-assist-menu" aria-label={t('번역 및 AI 요약', 'Translation and AI summary')}>
+          </div> : mobileMenu === 'share' ? <ArticleShareMenu article={article} isDark={isDark} isMobile popover onClose={closeMobileMenu} onCopyLink={copySharedArticle} onNotice={onNotice} /> : <div className="feedex-mobile-reader-menu feedex-mobile-assist-menu" aria-label={t('번역 및 AI 요약', 'Translation and AI summary')}>
             <button aria-pressed={showTranslation} onClick={() => { closeMobileMenu(); toggleTranslation(); }}>{translating ? <Loader2 size={18} className="animate-spin" /> : <Languages size={18} />}{translateAction}</button>
             <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}><Sparkles size={18} />{aiAction}</button>
           </div>}

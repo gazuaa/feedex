@@ -134,7 +134,13 @@ try {
       for (const [key, value] of Object.entries(saved)) if (value) Object.defineProperty(globalThis, key, value); else delete globalThis[key];
     }
     const drawerSource = readFileSync(new URL('../src/components/ArticleDrawer.tsx', import.meta.url), 'utf8');
-    const options = drawerSource.slice(drawerSource.indexOf('const shareOptions = (close: () => void'), drawerSource.indexOf('return (\n    <div className="feedex-article-reader'));
+    const menuSource = readFileSync(new URL('../src/components/ArticleShareMenu.tsx', import.meta.url), 'utf8');
+    const sharingSource = readFileSync(new URL('../src/client/articleShare.ts', import.meta.url), 'utf8');
+    const options = menuSource.slice(menuSource.indexOf('const shareOptions = (close: () => void'), menuSource.indexOf('return popover'));
+    const contextSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+    assert.match(contextSource, /id: 'share'[^\n]+run: \(\) => setShareFromList/, 'the shortcut opens the in-app share picker');
+    assert.match(contextSource, /<ArticleShareMenu article=\{shareFromList\.article\}/, 'the list uses the reader share picker');
+    assert.match(drawerSource, /<ArticleShareMenu article=\{article\}/, 'the reader uses the same share picker');
     // 다른 앱으로 공유는 휴대폰(터치 화면)에서만 맨 위에 둔다. 컴퓨터의 시스템 공유는 이메일 정도만 떠서 쓸모가 없다.
     assert.match(options, /const phoneShare = isMobile && [^;]*navigator\.share === 'function'[^;]*\(pointer: coarse\)/, 'other apps appear only on touch phones');
     assert.match(options, /phoneShare && \{ id: 'device'[^\n]*\n[^\n]*shareWithDevice[^\n]*\n\s*\{ id: 'copy-link'/, 'on phones other apps come first');
@@ -142,16 +148,16 @@ try {
     for (const label of ['Copy link', 'Share to Slap', 'Share to X', 'Ask Grok', 'Share to Threads', 'Share to Telegram', 'Share by email']) assert.ok(options.includes(label), label);
     assert.match(options, /<button type="button"[^\n]+openShareLink\(links\.x, close\)[^\n]+<\/button>/, 'the X action survives social share link filters');
     assert.match(options, /<button type="button"[^\n]+shareToTelegram\(links, close\)[^\n]+<\/button>/, 'the Telegram action survives social share link filters');
-    assert.match(drawerSource, /openAppLink\(links\.telegramApp, \(\) => \{[^\n]*openClosingOnReturn\(links\.telegram\)/, 'iPhone opens the Telegram app directly and falls back to t.me');
-    assert.match(drawerSource, /opensOriginalSeparately\(\)\) \{[^}]*openClosingOnReturn\(url\)/, 'home screen share links close their blank sheet on return');
-    for (const label of ['제목과 링크 복사', '요약과 함께 복사']) assert.ok(!drawerSource.includes(label), `${label} is not offered`);
+    assert.match(sharingSource, /openAppLink\(links\.telegramApp, \(\) => \{[^\n]*openClosingOnReturn\(links\.telegram\)/, 'iPhone opens the Telegram app directly and falls back to t.me');
+    assert.match(sharingSource, /opensOriginalSeparately\(\)\) \{[^}]*openClosingOnReturn\(url\)/, 'home screen share links close their blank sheet on return');
+    for (const label of ['제목과 링크 복사', '요약과 함께 복사']) assert.ok(!menuSource.includes(label), `${label} is not offered`);
     // 시스템 공유는 누른 순간 메뉴를 닫기 전에 연다. 열지 못하면 링크를 복사해 둔다.
-    const device = drawerSource.slice(drawerSource.indexOf('const shareWithDevice = (close: () => void) => {'), drawerSource.indexOf('const shareOptions = (close'));
+    const device = menuSource.slice(menuSource.indexOf('const shareWithDevice = (close: () => void) => {'), menuSource.indexOf('const shareOptions = (close'));
     assert.ok(device.indexOf('navigator.share(') < device.indexOf('close();'), 'the system share opens before the menu closes');
-    assert.match(device, /AbortError'\) return;\s*if \(shownArticleId\.current === article\.id\) onCopyLink\(article\);/, 'a share that cannot open copies the link instead');
+    assert.match(device, /AbortError'\) return;\s*onCopyLink\(\);/, 'a share that cannot open copies the link instead');
     assert.match(options, /nativePlatform\(\) !== 'mac' && \{ id: 'email'[^\n]*\n[^\n]*href=\{links\.email\}/, 'the Mac app, which cannot open mail links, hides e-mail sharing');
     // Slap에 공유: 먼저 같은 이메일 앞으로 Slap에 맡기고, 기기에 맞게 연다.
-    const slapFlow = drawerSource.slice(drawerSource.indexOf('const shareToSlap = async'), drawerSource.indexOf('const shareOptions = (close'));
+    const slapFlow = sharingSource.slice(sharingSource.indexOf('export async function shareToSlap'));
     assert.match(slapFlow, /apiRequest<\{ ok: boolean \}>\(`\/api\/articles\/\$\{article\.id\}\/slap`/, 'the article is left in Slap first');
     assert.ok(slapFlow.indexOf('/slap`') < slapFlow.indexOf('bridge.postMessage'), 'desktop apps open Slap only after the article is left');
     assert.match(slapFlow, /nativeFeatures\(\)\.includes\('openSlap'\) \? \{ type: 'openSlap', url: app, fallback: web \} : \{ type: 'openExternal', url: web \}/, 'new desktop apps open the Slap app, older ones the browser');
@@ -159,7 +165,7 @@ try {
     assert.match(slapFlow, /const appleTouch = !bridge && isAppleTouch\(navigator\.userAgent, navigator\.maxTouchPoints\);\s*if \(!appleTouch\) linkEvent\.preventDefault\(\);/, 'iPhone and iPad follow the Slap link to Safari right away');
     assert.match(slapFlow, /if \(appleTouch\) return;/, 'iPhone and iPad still leave the article for the home-screen app');
     assert.match(slapFlow, /openAppLink\(app, \(\) => onNotice\(/, 'desktop browsers open the installed app through web+slap:');
-    assert.match(options, /onClick=\{\(event\) => void shareToSlap\(close, event\)\}/);
+    assert.match(options, /onClick=\{\(event\) => void shareToSlap\(article, onNotice, close, event\)\}/);
   }
   assert.match(framedCopy('<!doctype html><html lang="ko"><head><base href="https://site.example.test/"></head><body></body></html>'), /^<!doctype html><html lang="ko"><style>html,body\{overflow-x:hidden!important\}[^<]*<\/style><meta http-equiv="Content-Security-Policy" content="script-src 'nonce-sfeed-scroll'"><script nonce="sfeed-scroll">/, 'the copy document stays in place, and its policy comes before any page script');
   assert.ok(framedCopy('<p>bare</p>').startsWith('<style>'));
