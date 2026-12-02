@@ -949,17 +949,20 @@ html.dark .feedex-share-editor-head button { color: #34d399; }
 .feedex-share-preview small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--feedex-muted); }
 .feedex-share-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 2px; }
 @media (max-width: 380px) { .feedex-share-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.feedex-desktop-share-menu .feedex-share-tiles > :is(a, button) { flex-direction: column; justify-content: flex-start; gap: 7px; padding: 10px 2px 8px; border-radius: 12px; white-space: normal; text-align: center; font-size: 12px; line-height: 1.3; }
-.feedex-desktop-share-menu .feedex-share-tiles > :is(a, button) > svg { box-sizing: content-box; flex: 0 0 auto; width: 20px; height: 20px; padding: 13px; border-radius: 999px; background: #94a3b81f; transition: background-color .15s, color .15s; }
+.feedex-desktop-share-menu .feedex-share-tiles > :is(a, button) { min-width: 0; flex-direction: column; justify-content: flex-start; gap: 7px; padding: 10px 2px 8px; border-radius: 12px; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; line-height: 1.3; }
+.feedex-share-action-icon { display: grid; flex: 0 0 auto; place-items: center; }
+/* 원형 배경은 바깥 요소에 두고 SVG는 자기 크기로 온전히 그린다. */
+.feedex-share-tiles .feedex-share-action-icon { width: 46px; max-width: 100%; aspect-ratio: 1; border-radius: 50%; background: #94a3b81f; transition: background-color .15s, color .15s; }
+.feedex-share-tiles .feedex-share-action-icon > svg { width: 20px; height: 20px; overflow: visible; }
 .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-visible { background: transparent; color: inherit; }
-.feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-visible > svg { background: #10b98126; color: #059669; }
-html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-visible > svg { color: #34d399; }
+.feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-visible > .feedex-share-action-icon { background: #10b98126; color: #059669; }
+html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-visible > .feedex-share-action-icon { color: #34d399; }
 /* iOS에서는 창을 연 탭 위치에 :hover가 남을 수 있으므로 마우스 환경에서만 강조한다. */
 @media (hover: hover) and (pointer: fine) {
   .feedex-share-head-icon:hover { background: #10b9811a; color: #10b981; }
   .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover { background: transparent; color: inherit; }
-  .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > svg { background: #10b98126; color: #059669; }
-  html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > svg { color: #34d399; }
+  .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > .feedex-share-action-icon { background: #10b98126; color: #059669; }
+  html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > .feedex-share-action-icon { color: #34d399; }
 }
 .feedex-share-edit { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .feedex-share-edit > button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; color: var(--feedex-muted); opacity: .7; }

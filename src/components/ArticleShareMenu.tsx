@@ -69,6 +69,7 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
    */
   const shareOptions = (close: () => void) => {
     const option = 'flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-left hover:bg-emerald-500/10';
+    const icon = (glyph: React.ReactNode) => <span className="feedex-share-action-icon" aria-hidden="true">{glyph}</span>;
     const links = shareLinks({ title, url: article.url });
     const phoneShare = isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
       && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
@@ -77,27 +78,27 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     // 기사 공유 메뉴의 버튼이 소셜 위젯을 숨기는 링크 선택자에 걸리지 않게 X 등은 버튼으로 둔다.
     const entries = ([
       phoneShare && { id: 'device', label: t('다른 앱으로 공유', 'Share to another app'), icon: <Share2 size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => shareWithDevice(close)}><Share2 size={16} aria-hidden="true" />{t('다른 앱으로 공유', 'Share to another app')}</button> },
+        node: <button type="button" className={option} onClick={() => shareWithDevice(close)}>{icon(<Share2 size={16} aria-hidden="true" />)}{t('다른 앱으로 공유', 'Share to another app')}</button> },
       { id: 'copy-link', label: t('링크 복사', 'Copy link'), icon: <Link2 size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => { onCopyLink(); close(); }}><Link2 size={16} aria-hidden="true" />{t('링크 복사', 'Copy link')}</button> },
+        node: <button type="button" className={option} onClick={() => { onCopyLink(); close(); }}>{icon(<Link2 size={16} aria-hidden="true" />)}{t('링크 복사', 'Copy link')}</button> },
       { id: 'slap', label: t('Slap에 공유', 'Share to Slap'), icon: <MessageSquare size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(article, onNotice, close, event)}><MessageSquare size={16} aria-hidden="true" />{t('Slap에 공유', 'Share to Slap')}</a> },
+        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(article, onNotice, close, event)}>{icon(<MessageSquare size={16} aria-hidden="true" />)}{t('Slap에 공유', 'Share to Slap')}</a> },
       { id: 'x', label: t('X에 공유', 'Share to X'), icon: <ExternalLink size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => openShareLink(links.x, close)}><ExternalLink size={16} aria-hidden="true" />{t('X에 공유', 'Share to X')}</button> },
+        node: <button type="button" className={option} onClick={() => openShareLink(links.x, close)}>{icon(<ExternalLink size={16} aria-hidden="true" />)}{t('X에 공유', 'Share to X')}</button> },
       { id: 'grok', label: t('Grok에 묻기', 'Ask Grok'), icon: <GrokLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('grok', close)}><GrokLogo />{t('Grok에 묻기', 'Ask Grok')}</button> },
+        node: <button type="button" className={option} onClick={() => askAI('grok', close)}>{icon(<GrokLogo />)}{t('Grok에 묻기', 'Ask Grok')}</button> },
       { id: 'chatgpt', label: t('ChatGPT에 묻기', 'Ask ChatGPT'), icon: <ChatGptLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('chatgpt', close)}><ChatGptLogo />{t('ChatGPT에 묻기', 'Ask ChatGPT')}</button> },
+        node: <button type="button" className={option} onClick={() => askAI('chatgpt', close)}>{icon(<ChatGptLogo />)}{t('ChatGPT에 묻기', 'Ask ChatGPT')}</button> },
       { id: 'claude', label: t('Claude에 묻기', 'Ask Claude'), icon: <ClaudeLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('claude', close)}><ClaudeLogo />{t('Claude에 묻기', 'Ask Claude')}</button> },
+        node: <button type="button" className={option} onClick={() => askAI('claude', close)}>{icon(<ClaudeLogo />)}{t('Claude에 묻기', 'Ask Claude')}</button> },
       { id: 'gemini', label: t('Gemini에 묻기', 'Ask Gemini'), icon: <GeminiLogo />,
-        node: <button type="button" className={option} onClick={() => askAI('gemini', close)}><GeminiLogo />{t('Gemini에 묻기', 'Ask Gemini')}</button> },
+        node: <button type="button" className={option} onClick={() => askAI('gemini', close)}>{icon(<GeminiLogo />)}{t('Gemini에 묻기', 'Ask Gemini')}</button> },
       { id: 'threads', label: t('Threads에 공유', 'Share to Threads'), icon: <AtSign size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.threads} target="_blank" rel="noopener noreferrer" onClick={(event) => openShareLink(links.threads, close, event)}><AtSign size={16} aria-hidden="true" />{t('Threads에 공유', 'Share to Threads')}</a> },
+        node: <a className={option} href={links.threads} target="_blank" rel="noopener noreferrer" onClick={(event) => openShareLink(links.threads, close, event)}>{icon(<AtSign size={16} aria-hidden="true" />)}{t('Threads에 공유', 'Share to Threads')}</a> },
       { id: 'telegram', label: t('텔레그램으로 공유', 'Share to Telegram'), icon: <Send size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => shareToTelegram(links, close)}><Send size={16} aria-hidden="true" />{t('텔레그램으로 공유', 'Share to Telegram')}</button> },
+        node: <button type="button" className={option} onClick={() => shareToTelegram(links, close)}>{icon(<Send size={16} aria-hidden="true" />)}{t('텔레그램으로 공유', 'Share to Telegram')}</button> },
       nativePlatform() !== 'mac' && { id: 'email', label: t('이메일로 공유', 'Share by email'), icon: <Mail size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.email} onClick={(event) => openShareLink(links.email, close, event)}><Mail size={16} aria-hidden="true" />{t('이메일로 공유', 'Share by email')}</a> },
+        node: <a className={option} href={links.email} onClick={(event) => openShareLink(links.email, close, event)}>{icon(<Mail size={16} aria-hidden="true" />)}{t('이메일로 공유', 'Share by email')}</a> },
     ] as (false | (ShareMenuItem & { node: React.ReactNode }))[]).filter((entry): entry is ShareMenuItem & { node: React.ReactNode } => Boolean(entry));
     const ordered = orderShareItems(entries, shareMenu.order);
     if (shareEditing) return <ShareMenuEditor items={ordered} hidden={shareMenu.hidden}
