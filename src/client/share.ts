@@ -4,8 +4,8 @@ export interface SharedArticle { title: string; url: string }
 /** 공유 사이트의 글쓰기 주소. 제목과 원문 주소만 넘긴다. */
 export function shareLinks({ title, url }: SharedArticle) {
   return {
-    // 해시만 바뀌는 이동과 구분해 설치된 Slap 앱에 새 공유를 전달한다.
-    slap: `https://slap.jyk.workers.dev/?share=1#${new URLSearchParams({ share: url, title })}`,
+    // 공유 전용 주소를 열고 기사 내용은 서버 로그에 남지 않는 해시로 넘긴다.
+    slap: `https://slap.jyk.workers.dev/share#${new URLSearchParams({ share: url, title })}`,
     x: `https://x.com/intent/tweet?${new URLSearchParams({ url, text: title })}`,
     telegram: `https://t.me/share/url?${new URLSearchParams({ url, text: title })}`,
     // 텔레그램 앱을 바로 여는 주소. 아이폰 홈 화면 앱에서 t.me를 열면 앱 안 사파리 창이 텔레그램으로 넘긴 뒤 빈 창으로 남는다.

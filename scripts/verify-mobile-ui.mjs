@@ -27,7 +27,7 @@ try {
     const links = shareLinks(shared);
     const slap = new URL(links.slap), slapShare = new URLSearchParams(slap.hash.slice(1));
     assert.equal(slap.origin, 'https://slap.jyk.workers.dev');
-    assert.equal(slap.searchParams.get('share'), '1');
+    assert.equal(slap.pathname, '/share');
     assert.equal(slapShare.get('share'), shared.url); assert.equal(slapShare.get('title'), shared.title);
     const { grokLink } = await vite.ssrLoadModule('/src/client/share.ts');
     const grok = new URL(grokLink(shared.url, false));
