@@ -49,7 +49,7 @@ import { MobileHeader, MobileDock, type LibraryTab } from './components/MobileCh
 import { MobileLibrary } from './components/MobileLibrary';
 import { ReaderCache, articlePageKey, updateCounts, updateSubscription, type ArticlePage } from './client/readerCache';
 import { feedCacheVersion, preloadArticleQueries, ReaderPreloader } from './client/readerPreload';
-import { filteredPage, insertArticleInOrder, matchesPage, mergeOldestWindow, sameListOtherTab } from './client/syncPages';
+import { filteredPage, insertArticleInOrder, matchesPage, mergeOldestWindow, sameListOtherTab, type ArticleOrderKey } from './client/syncPages';
 import { usePullRefresh } from './client/pullRefresh';
 import { keepResumePoint, startedAfterUpdate, startListAtTop, takeResumePoint, watchAppVersion } from './client/appVersion';
 import { askLink, copyText, openAsk, tookExternalTrip, type AskService } from './client/share';
@@ -222,6 +222,7 @@ export const App: React.FC = () => {
   // 지금 보이는 목록의 조회 조건. 그사이 보기가 바뀌었으면 늦게 온 이전 페이지는 버린다.
   const articleQueryRef = useRef('');
   const displayedArticleQuery = useRef('');
+  const articlePageCursor = useRef<{ query: string; tail: ArticleOrderKey } | null>(null);
   const articleRequestRef = useRef(0);
   const articleListRef = useRef<HTMLElement>(null);
   const pendingScroll = useRef<number | null>(null);
@@ -339,6 +340,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     articleCache.current.clear();
     displayedArticleQuery.current = '';
+    articlePageCursor.current = null;
     stateWrites.current.clear();
     confirmedStates.current.clear();
     confirmedFeedViews.current.clear();
@@ -631,16 +633,22 @@ export const App: React.FC = () => {
     try {
       const res = ready ?? await readerSync.page(qs, current, () => Promise.allSettled([...stateWrites.current.values()]));
       if (res && current()) {
-        const sameDisplayed = preserveRange && displayedArticleQuery.current === qs.toString() && displayedArticleReset.current === articleReset.current;
+        const query = qs.toString();
+        const sameDisplayed = preserveRange && displayedArticleQuery.current === query && displayedArticleReset.current === articleReset.current;
         const keepRange = sameDisplayed && articleSort === 'oldest' && activeScope === 'all';
-        displayedArticleQuery.current = qs.toString();
+        const cursor = articlePageCursor.current, tail = res.articles.at(-1);
+        // 목록에서 읽은 행을 남기거나 날짜를 고쳐도, 다음 페이지는 실제로 받은 페이지 끝에서 이어 받는다.
+        if (!sameDisplayed || cursor?.query !== query) {
+          articlePageCursor.current = tail ? { query, tail } : null;
+        }
+        displayedArticleQuery.current = query;
         displayedArticleReset.current = articleReset.current;
         const complete = !hasMoreArticlesRef.current;
         let keptTail = false;
         setArticles(previous => {
           const seen = new Set(res.articles.map(article => article.id));
           keptTail = sameDisplayed && !keepRange && previous.length > res.articles.length;
-          const base = keepRange ? mergeOldestWindow(qs, previous, res.articles, articleCache.current, complete)
+          const base = keepRange ? mergeOldestWindow(qs, previous, res.articles, articleCache.current, complete, cursor?.tail)
             : keptTail
               ? [...res.articles, ...previous.filter(article => !seen.has(article.id)).map(article => articleCache.current.get(article.id) ?? article).filter(article => matchesPage(qs, article))]
               : res.articles;
@@ -769,18 +777,20 @@ export const App: React.FC = () => {
   }, [articleResources, preloadArticleIds, loadingArticles, loadingBootstrap, refreshingFeeds, mobileSidebarOpen, selectedArticleId]);
 
   const loadMoreArticles = useCallback(async () => {
-    const last = articles[articles.length - 1];
-    if (!user || !last || !hasMoreArticles || loadingMoreArticles) return;
+    const cursor = articlePageCursor.current;
+    if (!user || !readerCache?.active || cursor?.query !== articleQueryRef.current || !hasMoreArticles || loadingMoreArticles) return;
     setLoadingMoreArticles(true);
-    const query = articleQueryRef.current;
+    const { query, tail } = cursor;
     try {
       const qs = new URLSearchParams(query);
-      qs.set('before', last.published_at);
-      qs.set('beforeId', last.id);
+      qs.set('before', tail.published_at);
+      qs.set('beforeId', tail.id);
       const res = await apiRequest<{ articles: ArticleItem[]; hasMore?: boolean }>(
         `/api/articles?${qs.toString()}`
       );
-      if (articleQueryRef.current !== query) return;
+      if (articleQueryRef.current !== query || articlePageCursor.current !== cursor || !readerCache.active || activeCache.current !== readerCache) return;
+      const nextTail = res.articles.at(-1);
+      if (nextTail) articlePageCursor.current = { query, tail: nextTail };
       setArticles((prev) => {
         const seen = new Set(prev.map((a) => a.id));
         const next = [...prev, ...res.articles.filter((a) => !seen.has(a.id))];
@@ -792,7 +802,7 @@ export const App: React.FC = () => {
     } finally {
       setLoadingMoreArticles(false);
     }
-  }, [user, articles, hasMoreArticles, loadingMoreArticles, retainReadRows, unreadSession, articleSort]);
+  }, [user, readerCache, hasMoreArticles, loadingMoreArticles, retainReadRows, unreadSession, articleSort]);
 
   // 첫 페이지의 글이 모두 차단·제외 규칙에 걸려 보이는 글이 없을 때는 뒤의 글을 자동으로 이어 받는다.
   // 모든 글이 차단된 피드에서 끝없이 요청하지 않도록 연속 자동 호출은 3번까지만 한다.

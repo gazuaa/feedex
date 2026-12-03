@@ -28,33 +28,32 @@ export function matchesPage(query: URLSearchParams, article: ArticleItem, now = 
   const search = query.get('search')?.trim().toLocaleLowerCase();
   return !search || [article.title, article.summary, article.feed_title, article.author].some((value) => value?.toLocaleLowerCase().includes(search));
 }
-const order = (a: ArticleItem, b: ArticleItem) => {
+export type ArticleOrderKey = Pick<ArticleItem, 'id' | 'published_at'>;
+export function compareArticleOrder(a: ArticleOrderKey, b: ArticleOrderKey, sort: 'newest' | 'oldest' = 'newest') {
   const pubA = a?.published_at || '', pubB = b?.published_at || '';
   const idA = a?.id || '', idB = b?.id || '';
-  return pubB.localeCompare(pubA) || idB.localeCompare(idA);
-};
+  return (sort === 'oldest' ? -1 : 1) * (pubB.localeCompare(pubA) || idB.localeCompare(idA));
+}
 // 목록에서 빠진 선택 글만 정렬 위치에 넣고 이미 불러온 행들의 순서는 유지한다.
 export function insertArticleInOrder(rows: ArticleItem[], article: ArticleItem, sort: 'newest' | 'oldest'): ArticleItem[] {
-  const direction = sort === 'oldest' ? -1 : 1;
-  const index = rows.findIndex((row) => direction * order(article, row) < 0);
+  const index = rows.findIndex((row) => compareArticleOrder(article, row, sort) < 0);
   if (index < 0) return [...rows, article];
   return [...rows.slice(0, index), article, ...rows.slice(index)];
 }
 // 같은 목록에서 탭(전체·안 읽음·저장)만 바꿀 때, 이미 받은 글로 새 탭의 목록을 먼저 그린다. 서버 답이 오면 그것으로 바꾼다.
 export function filteredPage(query: URLSearchParams, pool: Iterable<ArticleItem>, now = Date.now()): ArticleItem[] {
-  const compare = query.get('sort') === 'oldest' ? (a: ArticleItem, b: ArticleItem) => -order(a, b) : order;
-  return [...pool].filter((article) => matchesPage(query, article, now)).sort(compare).slice(0, Math.min(200, Number(query.get('limit') || 80)));
+  const sort = query.get('sort') === 'oldest' ? 'oldest' : 'newest';
+  return [...pool].filter((article) => matchesPage(query, article, now)).sort((a, b) => compareArticleOrder(a, b, sort)).slice(0, Math.min(200, Number(query.get('limit') || 80)));
 }
 // 백그라운드 갱신은 첫 페이지만 바꾸므로, 오래된순에서는 이미 불러온 읽기 범위를 유지하되
 // 동기화된 행을 기준으로 삭제·읽음·저장·제외 규칙을 반영한다.
-export function mergeOldestWindow(query: URLSearchParams, loaded: ArticleItem[], incoming: ArticleItem[], cache: ReadonlyMap<string, ArticleItem>, complete: boolean): ArticleItem[] {
-  const tail = loaded.at(-1);
+export function mergeOldestWindow(query: URLSearchParams, loaded: ArticleItem[], incoming: ArticleItem[], cache: ReadonlyMap<string, ArticleItem>, complete: boolean, tail: ArticleOrderKey | undefined = loaded.at(-1)): ArticleItem[] {
   const rows = new Map<string, ArticleItem>();
   for (const article of cache.values()) {
-    if (article && matchesPage(query, article) && (complete || (tail && order(article, tail) >= 0))) rows.set(article.id, article);
+    if (article && matchesPage(query, article) && (complete || (tail && compareArticleOrder(article, tail, 'oldest') <= 0))) rows.set(article.id, article);
   }
   for (const article of incoming) if (article?.id) rows.set(article.id, article);
-  return [...rows.values()].sort((a, b) => -order(a, b));
+  return [...rows.values()].sort((a, b) => compareArticleOrder(a, b, 'oldest'));
 }
 
 /** 앞 목록과 탭(안 읽음·저장 거르기)만 다른 목록인지. */
@@ -64,7 +63,8 @@ export function sameListOtherTab(before: string, after: URLSearchParams): boolea
 }
 export function patchPage(page: ArticlePage, key: string, changes: ArticleItem[], removed: Set<string>, changedBodies: Set<string>, bootstrap?: BootstrapResponse, account = ''): ArticlePage {
   const query = new URLSearchParams(key.slice(9));
-  const compare = query.get('sort') === 'oldest' ? (a: ArticleItem, b: ArticleItem) => -order(a, b) : order;
+  const sort = query.get('sort') === 'oldest' ? 'oldest' : 'newest';
+  const compare = (a: ArticleItem, b: ArticleItem) => compareArticleOrder(a, b, sort);
   const rows = new Map(page.articles.map((article) => [article.id, article]));
   const last = page.articles.at(-1);
   for (const article of changes) {
