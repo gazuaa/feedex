@@ -1,12 +1,16 @@
 import type { ArticleItem, BootstrapResponse } from './api';
 import type { ReaderSyncDelta } from '../shared/readerSync';
-import { hasVisibleArticles, patchPage } from './syncPages';
+import { hasVisibleArticles, patchPage, type ArticleOrderKey } from './syncPages';
 import { openDeviceDatabase as openDatabase } from './deviceDatabase';
 import { retentionAge, SNAPSHOT_LIMITS } from './cachePolicy';
 import { rememberArticles } from './deviceContent';
 import { isCurrentSummary } from '../shared/aiSummary';
 
-export interface ArticlePage { articles: ArticleItem[]; hasMore?: boolean; syncSequence?: number; syncEpoch?: string; needsRefresh?: boolean }
+export interface ArticlePage { articles: ArticleItem[]; hasMore?: boolean; pageTail?: ArticleOrderKey; syncSequence?: number; syncEpoch?: string; needsRefresh?: boolean }
+const pageTail = (page: ArticlePage): ArticleOrderKey | undefined => {
+  const last = page.articles.at(-1);
+  return last && { id: last.id, published_at: last.published_at };
+};
 export interface Snapshot { account: string; key: string; data: BootstrapResponse | ArticlePage; savedAt: number; size: number }
 export interface SnapshotStorage {
   read(account: string, key: string): Promise<Snapshot | undefined>;
@@ -164,7 +168,12 @@ export class ReaderCache {
     if ('articles' in data) {
       rememberArticles(this.account, data.articles);
       while (size > CACHE_LIMITS.bytes && data.articles.length > 1) {
-        data = { ...data, articles: data.articles.slice(0, Math.ceil(data.articles.length / 2)), hasMore: true };
+        data = { ...data, articles: data.articles.slice(0, Math.ceil(data.articles.length / 2)), hasMore: true, pageTail: undefined };
+        size = sizeOf(data);
+      }
+      const tail = data.hasMore && !data.pageTail ? pageTail(data) : undefined;
+      if (tail) {
+        data = { ...data, pageTail: tail };
         size = sizeOf(data);
       }
     }
@@ -212,7 +221,7 @@ export class ReaderCache {
       if (key.startsWith('articles?')) {
         const data = snapshot.data as ArticlePage;
         if (!data.articles.some((article) => changes.has(article.id))) continue;
-        this.put(key, { ...data, articles: data.articles.map((article) => changes.has(article.id) ? { ...article, ...changes.get(article.id) } : article) });
+        this.put(key, { ...data, pageTail: data.hasMore ? data.pageTail ?? pageTail(data) : undefined, articles: data.articles.map((article) => changes.has(article.id) ? { ...article, ...changes.get(article.id) } : article) });
       }
     }
   }

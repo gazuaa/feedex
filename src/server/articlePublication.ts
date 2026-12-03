@@ -1,5 +1,6 @@
 import type { D1DatabaseLike } from './types';
 import { extractOriginalPublishedAt, extractSummaryPublishedAt } from './publicationDate';
+import { fetchPage } from './rssBuilder';
 
 export interface PublicationArticle {
   id: string;
@@ -13,16 +14,12 @@ export interface PublicationArticle {
   checked_at?: string | null;
 }
 
-export async function findOriginalPublication(article: PublicationArticle): Promise<string | null> {
+export async function findOriginalPublication(article: Pick<PublicationArticle, 'url' | 'title' | 'content_html' | 'full_content_html' | 'summary'>, signal = AbortSignal.timeout(7000)): Promise<string | null> {
   const saved = extractOriginalPublishedAt(article.content_html, article.url) || extractOriginalPublishedAt(article.full_content_html, article.url) || extractSummaryPublishedAt(article.summary, article.title, article.url);
   if (saved) return saved;
   try {
-    const url = new URL(article.url);
-    if (!['http:', 'https:'].includes(url.protocol)) return null;
-    const response = await fetch(url, { signal: AbortSignal.timeout(7000), headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (compatible; FeedEx/1.0; +https://feedex.jyk.workers.dev)' } });
-    if (!response.ok) return null;
-    const text = await response.text();
-    return extractOriginalPublishedAt(text, article.url);
+    const page = await fetchPage(article.url, undefined, 500_000, signal);
+    return extractOriginalPublishedAt(page.html, page.url);
   } catch { return null; }
 }
 

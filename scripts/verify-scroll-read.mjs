@@ -121,8 +121,8 @@ try {
   assert.deepEqual(staying.merge([]).map((item) => item.id), ['b'], 'coming back drops only the read rows');
 
   const dated = (id, hour) => ({ ...article(id), published_at: `2026-10-27T${hour}:00:00.000Z` });
-  const recent = dated('recent', '10'), tail = dated('tail', '09'), older = dated('older', '08');
-  const correctedRecent = dated('recent', '07'), correctedTail = dated('tail', '11');
+  const recent = { ...dated('recent', '10'), date_source: 'collected' }, tail = dated('tail', '09'), older = dated('older', '08');
+  const correctedRecent = { ...dated('recent', '07'), date_source: 'original' }, correctedTail = dated('tail', '11');
   for (const sort of ['newest', 'oldest']) {
     const reading = new UnreadSession();
     reading.merge([recent, tail], sort);
@@ -130,14 +130,19 @@ try {
     reading.synced({ ...correctedRecent, is_read: true });
     const rows = reading.merge([correctedTail, older], sort);
     assert.deepEqual(rows.map((row) => row.id), sort === 'newest' ? ['recent', 'tail', 'older'] : ['older', 'tail', 'recent'], 'sync and pagination keep the order of rows already on screen');
-    assert.equal(rows.find((row) => row.id === recent.id).published_at, correctedRecent.published_at, 'the displayed date still updates');
+    assert.equal(rows.find((row) => row.id === recent.id).published_at, correctedRecent.published_at, 'the reader gets the corrected date');
+    const publication = reading.publicationFor(correctedRecent);
+    assert.equal(publication.published_at, recent.published_at, 'the list displays the same date that ordered the row');
+    assert.equal(publication.date_source, recent.date_source, 'the list keeps the original date label until reordering');
     assert.equal(rows.find((row) => row.id === recent.id).is_read, true, 'the locally read row remains dimmed');
     reading.clear();
     assert.deepEqual(reading.merge([correctedRecent, older, correctedTail], sort).map((row) => row.id), sort === 'newest' ? ['tail', 'older', 'recent'] : ['recent', 'older', 'tail'], 'reopening the list sorts by the corrected dates');
+    assert.equal(reading.publicationFor(correctedRecent).published_at, correctedRecent.published_at);
+    assert.equal(reading.publicationFor(correctedRecent).date_source, 'original');
   }
   // 새로고침처럼 오래 걸리는 작업이 끝난 뒤에 부른 fetchArticles가 그사이 옮긴 목록을 덮어쓰면 안 된다.
   const appSource = readFileSync('src/App.tsx', 'utf8');
-  assert.match(appSource, /publishSyncedPage\.current !== fetchArticles\) return publishSyncedPage\.current\((?:preserveRange)?\)/, 'a late list fetch forwards to the list on screen');
+  assert.match(appSource, /publishSyncedPage\.current !== fetchArticles\) return publishSyncedPage\.current\(preserveRange, beforeReplace\)/, 'a late list fetch forwards to the list on screen');
   assert.match(appSource, /useLayoutEffect\(\(\) => \{\s*if \(user\) \{\s*fetchArticles\(\);/, 'a ready list replaces the old one before paint');
   // 오래 떠났다 돌아오면 읽은 행이 빠진 목록을 맨 위부터 보여 준다. 기억한 행이 다시 끌어내리면 안 된다.
   const afterAwaySource = appSource.slice(appSource.indexOf('afterAway.current = (away)'), appSource.indexOf('const fetchArticles = useCallback'));

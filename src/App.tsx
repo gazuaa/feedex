@@ -114,7 +114,7 @@ export const App: React.FC = () => {
   const readerSync = useMemo(() => readerCache ? new ReaderSync(readerCache, apiRequest, (articles) => notifyNewArticles(readerCache.account, articles, undefined, () => readerCache.active)) : null, [readerCache]);
   const localNotifications = useLocalNotifications(readerCache?.account ?? '');
   const notificationArticle = useRef<string | null>(null);
-  const publishSyncedPage = useRef<(preserveRange?: boolean) => Promise<void>>(async () => {});
+  const publishSyncedPage = useRef<(preserveRange?: boolean, beforeReplace?: () => void) => Promise<void>>(async () => {});
   const warmListsRef = useRef<() => Promise<void>>(async () => {});
   const loggingOut = useRef(false);
   const applySyncedChanges = useRef<(delta: import('./shared/readerSync').ReaderSyncDelta) => void>(() => {});
@@ -605,7 +605,7 @@ export const App: React.FC = () => {
     setArticles((rows) => rows.filter((article) => !article.is_read || article.id === selectedArticleId));
   };
 
-  const fetchArticles = useCallback(async (preserveRange = false): Promise<void> => {
+  const fetchArticles = useCallback(async (preserveRange = false, beforeReplace?: () => void): Promise<void> => {
     const cache = readerCache;
     if (!cache?.active || !readerSync || activeCache.current !== cache) return;
     if (!cache.epoch) {
@@ -614,7 +614,7 @@ export const App: React.FC = () => {
     }
     if (!cache.active || activeCache.current !== cache) return;
     // 새로고침처럼 오래 걸리는 작업이 끝난 뒤에 부르면, 그사이 옮긴 목록을 옛 목록이 덮어쓴다.
-    if (publishSyncedPage.current !== fetchArticles) return publishSyncedPage.current(preserveRange);
+    if (publishSyncedPage.current !== fetchArticles) return publishSyncedPage.current(preserveRange, beforeReplace);
     const request = ++articleRequestRef.current;
     const token = getStoredToken();
     const current = () => request === articleRequestRef.current && activeCache.current === cache && getStoredToken() === token && token === authenticatedToken.current;
@@ -636,7 +636,8 @@ export const App: React.FC = () => {
         const query = qs.toString();
         const sameDisplayed = preserveRange && displayedArticleQuery.current === query && displayedArticleReset.current === articleReset.current;
         const keepRange = sameDisplayed && articleSort === 'oldest' && activeScope === 'all';
-        const cursor = articlePageCursor.current, tail = res.articles.at(-1);
+        const cursor = articlePageCursor.current, tail = res.pageTail ?? res.articles.at(-1);
+        beforeReplace?.();
         // 목록에서 읽은 행을 남기거나 날짜를 고쳐도, 다음 페이지는 실제로 받은 페이지 끝에서 이어 받는다.
         if (!sameDisplayed || cursor?.query !== query) {
           articlePageCursor.current = tail ? { query, tail } : null;
@@ -1227,7 +1228,6 @@ export const App: React.FC = () => {
       : null;
     clearTimeout(refreshFollowUp.current);
     if (!quiet) {
-      releaseReadRows();
       pendingScroll.current = 0; forgetListAnchor();
       setRefreshingFeeds(true);
       // 위쪽의 읽은 행은 새로고침하면 목록에서 빠지므로 맨 위부터 다시 시작한다.
@@ -1249,7 +1249,7 @@ export const App: React.FC = () => {
       readerCache?.touch();
       // 목록은 금방 오지만 피드별 개수는 더 걸린다. 목록이 바뀌면 안내를 내리고 개수는 뒤에서 받는다.
       counts = fetchBootstrap({ fresh: true, publish: false }).catch(() => {});
-      await fetchArticles(quiet);
+      await fetchArticles(quiet, quiet ? undefined : releaseReadRows);
       if (scroll) setRefreshScroll(scroll);
       // 남은 피드는 서버가 뒤에서 받는다. 그 시간이 지나면 받은 글을 한 번 더 맞춘다.
       if (pendingFeeds) refreshFollowUp.current = setTimeout(() => { if (readerCache.active && document.visibilityState === 'visible') void syncInBackground(); }, REFRESH_FOLLOW_UP_MS);
@@ -2073,6 +2073,7 @@ export const App: React.FC = () => {
               loading={loadingArticles || loadingBootstrap || (!showBlockedArticles && !visibleArticles.length && hasMoreArticles && (loadingMoreArticles || autoMoreCount.current < 3))}
               hasSubscriptions={subscriptions.length > 0}
               retainReadRows={retainReadRows}
+              publicationFor={retainReadRows && !committedSearch ? (article) => unreadSession.publicationFor(article) : undefined}
               timeline={xTimeline}
             />
           </ErrorBoundary>

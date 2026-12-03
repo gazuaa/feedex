@@ -1,5 +1,5 @@
-import type { ArticleItem } from './api';
-import { compareArticleOrder, type ArticleOrderKey } from './syncPages';
+import type { ArticleItem, ArticlePublication } from './api';
+import { compareArticleOrder } from './syncPages';
 
 // 잠깐 다른 앱을 본 정도면 읽은 행을 그대로 둔다. 이보다 오래 떠났거나, 돌아왔을 때 스크롤이
 // 맨 위라 읽은 행만 먼저 보이면 새로 읽는 것으로 보고 뺀다.
@@ -9,7 +9,7 @@ export const readRowsExpired = (awayMs: number, listTop: number) => awayMs >= RE
 // 안 읽은 목록은 읽는 동안, 다시 확인하는 중에도 흔들리지 않는다.
 // 이 세션은 메모리에만 있고, 기기의 일반 캐시는 여전히 읽은 행을 뺀다.
 export class UnreadSession {
-  private articles = new Map<string, { article: ArticleItem; position: ArticleOrderKey }>();
+  private articles = new Map<string, { article: ArticleItem; position: ArticlePublication & Pick<ArticleItem, 'id'> }>();
   merge(incoming: ArticleItem[], sort: 'newest' | 'oldest' = 'newest') {
     for (const article of incoming) {
       if (!article?.id) continue;
@@ -21,10 +21,11 @@ export class UnreadSession {
     return [...this.articles.values()].sort((a, b) => compareArticleOrder(a.position, b.position, sort)).map(({ article }) => article);
   }
   update(article: ArticleItem) {
-    // 발행 시각은 바로 갱신하되 읽는 중인 목록에서는 글이 처음 들어온 자리를 유지한다.
-    const position = this.articles.get(article.id)?.position ?? { id: article.id, published_at: article.published_at };
+    // 이 목록의 순서와 날짜 표시에는 처음 본 값을 함께 쓴다. 본문과 캐시는 확인된 새 날짜를 바로 받는다.
+    const position = this.articles.get(article.id)?.position ?? { id: article.id, published_at: article.published_at, date_source: article.date_source };
     this.articles.set(article.id, { article, position });
   }
+  publicationFor(article: ArticleItem): ArticlePublication { return this.articles.get(article.id)?.position ?? article; }
   patch(id: string, fields: Partial<ArticleItem>) {
     const previous = this.articles.get(id);
     if (previous) previous.article = { ...previous.article, ...fields };

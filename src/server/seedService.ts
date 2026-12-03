@@ -1,6 +1,8 @@
 import type { D1DatabaseLike } from './types';
 import type { ParsedFeed } from './rssParser';
 import { normalizeBlockTitle } from '../shared/articleBlocks';
+import { isXStatusUrl } from '../shared/xFeed';
+import { findOriginalPublication } from './articlePublication';
 
 export function generateId(prefix = ''): string {
   const uuid = crypto.randomUUID();
@@ -21,6 +23,37 @@ const FETCH_TIME_TOLERANCE_MS = 5 * 60_000;
 const FUTURE_AT_FETCH_MS = 10 * 60_000;
 const DATE_REPAIR_MIN_SHIFT_MS = 60 * 60_000;
 const KST_OFFSET_MS = 9 * 60 * 60_000;
+const INITIAL_DATE_TIMEOUT_MS = 2500;
+const INITIAL_DATE_LIMIT = 3;
+
+function publisherHost(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+async function checkNewPublicationDates(articles: ParsedFeed['articles'], existing: ReadonlyMap<string, ExistingArticle>) {
+  // 같은 피드에서 RSS 시각과 확인된 발행 시각이 어긋난 사이트는 다음 새 글도 원문으로 확인한다.
+  const unreliable = new Set(articles.flatMap((article) => {
+    const previous = existing.get(article.guid);
+    return previous?.date_source === 'original' && article.dateSource === 'feed'
+      && Math.abs(Date.parse(previous.published_at) - Date.parse(article.publishedAt)) > FETCH_TIME_TOLERANCE_MS ? [publisherHost(article.url)] : [];
+  }));
+  const candidates = articles.filter((article) => !existing.has(article.guid) && article.dateSource !== 'original' && !article.originalPublishedAt
+    && !isXStatusUrl(article.url) && (article.dateSource === 'collected' || article.dateSource === 'updated' || unreliable.has(publisherHost(article.url))));
+  if (!candidates.length) return articles;
+
+  // 피드당 기다리는 시간과 요청을 제한한다. 응답이 없으면 원래 피드 정보로 저장하고 나중에 다시 확인한다.
+  const signal = AbortSignal.timeout(INITIAL_DATE_TIMEOUT_MS);
+  const confirmed = new Map<string, string>();
+  for (const article of candidates.slice(0, INITIAL_DATE_LIMIT)) {
+    if (signal.aborted) break;
+    const publishedAt = await findOriginalPublication({ ...article, content_html: article.contentHtml }, signal);
+    if (publishedAt) confirmed.set(article.guid, publishedAt);
+  }
+  return articles.map((article) => {
+    const publishedAt = confirmed.get(article.guid);
+    return publishedAt ? { ...article, publishedAt, originalPublishedAt: publishedAt, dateSource: 'original' as const } : article;
+  });
+}
 
 // 아래 upsert의 published_at CASE와 똑같이 맞춘다.
 function needsDateRepair(row: ExistingArticle, feedDate: string): boolean {
@@ -67,7 +100,7 @@ export async function upsertFeedAndArticles(
       .run();
   }
 
-  const { insertedCount } = await saveFeedArticles(db, feedId, parsed.articles, now);
+  const { insertedCount } = await saveFeedArticles(db, feedId, parsed.articles, now, true);
   if (existingFeed) {
     await db
       .prepare(
@@ -90,7 +123,7 @@ export async function upsertFeedAndArticles(
 }
 
 /** 피드 하나의 글을 저장한다. 새로 들어간 글의 id도 돌려준다(X 예전 글 채우기가 읽음 표시에 쓴다). */
-export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, articles: ParsedFeed['articles'], now = new Date().toISOString()): Promise<{ insertedCount: number; insertedIds: string[] }> {
+export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, articles: ParsedFeed['articles'], now = new Date().toISOString(), checkNewDates = false): Promise<{ insertedCount: number; insertedIds: string[] }> {
   // 기존 행을 한꺼번에 가져오고, 한 문장에 글을 최대 여덟 개까지 쓴다.
   // 그래서 피드 새로고침이 Workers/D1 쿼리 한도 아래에 머문다 (매개변수 최대 96개).
   const existing = new Map<string, ExistingArticle>();
@@ -103,6 +136,7 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     ).bind(feedId, ...chunk.map((article) => article.guid)).all<ExistingArticle>();
     for (const row of rows.results || []) existing.set(row.guid, row);
   }
+  if (checkNewDates) articles = await checkNewPublicationDates(articles, existing);
 
   // 피드는 몇 분마다 새로고침하므로 바뀌는 것만 쓴다: 새 글, 그리고 아래 ON CONFLICT 절이
   // 나아지게 할 기존 행. 새로고침마다 모든 항목을 다시 쓰면 매번 D1 행 쓰기 비용이 든다.
@@ -166,8 +200,6 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
         END`
     ).bind(...values, ...originalDateGuids));
   }
-  if (statements.length > 0) await db.batch(statements);
-
   const dates = articles.filter((article) => {
     const previous = existing.get(article.guid)?.date_source;
     return !previous || (previous !== 'original' && previous !== (article.dateSource || 'feed'));
@@ -177,7 +209,7 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     const chunk = dates.slice(offset, offset + 30);
     dateStatements.push(db.prepare(`INSERT INTO article_date_checks(article_id,source,checked_at) VALUES ${chunk.map(() => '(?,?,?)').join(',')} ON CONFLICT(article_id) DO UPDATE SET source=excluded.source,checked_at=COALESCE(excluded.checked_at,article_date_checks.checked_at)`).bind(...chunk.flatMap((article) => [articleIds.get(article.guid), article.dateSource || 'feed', article.originalPublishedAt ? now : null])));
   }
-  if (dateStatements.length) await db.batch(dateStatements);
+  if (statements.length || dateStatements.length) await db.batch([...statements, ...dateStatements]);
 
   return { insertedCount, insertedIds };
 }

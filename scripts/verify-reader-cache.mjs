@@ -39,6 +39,21 @@ try {
   assert.deepEqual(latest, ['New'], 'a late disk read never replaces a fresh response');
   assert.equal((await slowDisk.get(allKey)).articles[0].title, 'New', 'the in-memory cache also retains the newer network value');
 
+  const dated = new ReaderCache('dated', storage, () => now);
+  const tail = { id: article.id, published_at: article.published_at };
+  dated.put(allKey, { articles: [article], hasMore: true });
+  dated.updateFields(article.id, { published_at: new Date(now - 3 * 3600_000).toISOString() });
+  await dated.flushed();
+  const datedReload = new ReaderCache('dated', storage, () => now);
+  assert.deepEqual((await datedReload.get(allKey)).pageTail, tail, 'a corrected date does not replace the original server cursor in a stored page');
+  const { patchPage } = await vite.ssrLoadModule('/src/client/syncPages.ts');
+  const legacy = { articles: [article], hasMore: true };
+  const corrected = { ...article, published_at: new Date(now - 2 * 3600_000).toISOString() };
+  assert.deepEqual(patchPage(legacy, allKey, [corrected], new Set(), new Set()).pageTail, tail, 'sync preserves the cursor of a legacy cache before changing its date');
+  const limitedKey = articlePageKey(new URLSearchParams('scope=all&unreadOnly=false&limit=1'));
+  const newest = { ...article, id: 'newest', published_at: new Date(now).toISOString() };
+  assert.equal(patchPage(legacy, limitedKey, [newest], new Set(), new Set()).pageTail.id, newest.id, 'new arrivals cannot skip a row pushed past the cached page limit');
+
   const unreadKey = articlePageKey(new URLSearchParams('scope=all&unreadOnly=true'));
   const savedKey = articlePageKey(new URLSearchParams('scope=saved'));
   cache.put(unreadKey, { articles: [article] }); cache.put(savedKey, { articles: [{ ...article, is_saved: true }] });

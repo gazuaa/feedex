@@ -64,9 +64,9 @@ export function sameListOtherTab(before: string, after: URLSearchParams): boolea
 export function patchPage(page: ArticlePage, key: string, changes: ArticleItem[], removed: Set<string>, changedBodies: Set<string>, bootstrap?: BootstrapResponse, account = ''): ArticlePage {
   const query = new URLSearchParams(key.slice(9));
   const sort = query.get('sort') === 'oldest' ? 'oldest' : 'newest';
-  const compare = (a: ArticleItem, b: ArticleItem) => compareArticleOrder(a, b, sort);
+  const compare = (a: ArticleOrderKey, b: ArticleOrderKey) => compareArticleOrder(a, b, sort);
   const rows = new Map(page.articles.map((article) => [article.id, article]));
-  const last = page.articles.at(-1);
+  const last = page.pageTail ?? page.articles.at(-1);
   for (const article of changes) {
     const before = rows.get(article.id);
     if (!before && page.hasMore && last && compare(article, last) > 0) continue;
@@ -84,5 +84,9 @@ export function patchPage(page: ArticlePage, key: string, changes: ArticleItem[]
   const limit = Math.min(200, Number(query.get('limit') || 80));
   const slice = articles.slice(0, limit);
   const hasMore = Boolean(page.hasMore || articles.length > limit);
-  return { ...page, articles: slice, hasMore, needsRefresh: Boolean(page.needsRefresh || hasMore && !hasVisibleArticles(slice, query, account)), syncEpoch: bootstrap?.cacheEpoch ?? page.syncEpoch };
+  // 캐시에서 날짜가 바뀐 행이 끝에 오더라도 서버에서 아직 읽지 않은 범위를 넘기지 않는다.
+  const end = slice.at(-1);
+  const edge = page.hasMore && last && (!end || compare(last, end) < 0) ? last : end;
+  const pageTail = hasMore && edge ? { id: edge.id, published_at: edge.published_at } : undefined;
+  return { ...page, articles: slice, hasMore, pageTail, needsRefresh: Boolean(page.needsRefresh || hasMore && !hasVisibleArticles(slice, query, account)), syncEpoch: bootstrap?.cacheEpoch ?? page.syncEpoch };
 }

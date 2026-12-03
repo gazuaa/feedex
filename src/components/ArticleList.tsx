@@ -14,6 +14,7 @@ import {
 import {
   formatArticleDate,
   type ArticleItem,
+  type ArticlePublication,
   type LayoutMode,
 } from '../client/api';
 import { shownThumbnail, useArticleThumbnail } from '../client/thumbnails';
@@ -59,6 +60,7 @@ interface ArticleListProps {
   loading: boolean;
   hasSubscriptions: boolean;
   retainReadRows?: boolean;
+  publicationFor?: (article: ArticleItem) => ArticlePublication;
   /** X 폴더·X 계정을 볼 때는 보기 설정과 상관없이 X 타임라인 모양으로 그린다. */
   timeline?: boolean;
   blockedArticleIds?: ReadonlySet<string>;
@@ -80,6 +82,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
   loading,
   hasSubscriptions,
   retainReadRows = false,
+  publicationFor,
   timeline = false,
   blockedArticleIds,
 }) => {
@@ -105,7 +108,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
   const avatarOf = useXAvatars([...xPosts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle]));
   const xRow = (article: ArticleItem, variant: XRowVariant) => {
     const post = xPosts.get(article.id);
-    return post ? <XPostRow key={article.id} variant={variant} tabIndex={rowProps(article).tabIndex} article={article} post={post} avatarOf={avatarOf} selected={selectedArticleId === article.id} blocked={Boolean(blockedArticleIds?.has(article.id))} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} /> : null;
+    return post ? <XPostRow key={article.id} variant={variant} publishedAt={publicationFor?.(article).published_at} tabIndex={rowProps(article).tabIndex} article={article} post={post} avatarOf={avatarOf} selected={selectedArticleId === article.id} blocked={Boolean(blockedArticleIds?.has(article.id))} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} /> : null;
   };
   useEffect(() => {
     if (!onPrepareArticle || !listRef.current || typeof IntersectionObserver === 'undefined') return;
@@ -178,7 +181,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
     );
   }
 
-  if (timeline) return <XTimeline blockedArticleIds={blockedArticleIds} articles={articles} selectedArticleId={selectedArticleId} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} retainReadRows={retainReadRows} listRef={listRef} />;
+  if (timeline) return <XTimeline publicationFor={publicationFor} blockedArticleIds={blockedArticleIds} articles={articles} selectedArticleId={selectedArticleId} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} retainReadRows={retainReadRows} listRef={listRef} />;
 
   // 1. 간단한 목록 보기 (Feedly 제목만 보기)
   if (layout === 'list') {
@@ -270,7 +273,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <ArticleBlockTag blocked={Boolean(blockedArticleIds?.has(article.id))} />
                   <span className="text-[11px] text-slate-500 whitespace-nowrap">
-                    {formatArticleDate(article)}
+                    {formatArticleDate(publicationFor?.(article) ?? article)}
                   </span>
 
                   <button
@@ -363,7 +366,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                       <span className="font-medium truncate">{article.feed_title}</span>
                     </div>
                     <span className="shrink-0 text-[11px] text-slate-500">
-                      {formatArticleDate(article)}
+                      {formatArticleDate(publicationFor?.(article) ?? article)}
                     </span>
                   </div>
 
@@ -506,7 +509,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                 >
                   {article.feed_title}
                 </span>
-                <span className="shrink-0">· {formatArticleDate(article)}</span>
+                <span className="shrink-0">· {formatArticleDate(publicationFor?.(article) ?? article)}</span>
                 {article.author && (
                   <span className="feedex-magazine-author truncate min-w-0">· {article.author}</span>
                 )}

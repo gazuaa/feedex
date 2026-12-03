@@ -1,7 +1,7 @@
 import { ArticleBlockTag } from './ArticleBlockTag';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Repeat2 } from 'lucide-react';
-import { apiRequest, type ArticleItem } from '../client/api';
+import { apiRequest, type ArticleItem, type ArticlePublication } from '../client/api';
 import { parseXPost, xTime, type XMedia, type XPost } from '../client/xTimeline';
 import { useXAvatars } from '../client/xAvatars';
 import { t } from '../shared/i18n';
@@ -20,25 +20,26 @@ interface Props {
   onUpdateArticleFields?: (id: string, fields: Partial<ArticleItem>) => void;
   isDark: boolean;
   retainReadRows?: boolean;
+  publicationFor?: (article: ArticleItem) => ArticlePublication;
   blockedArticleIds?: ReadonlySet<string>;
   listRef: React.RefObject<HTMLDivElement | null>;
 }
 
 // X 폴더와 X 계정은 X 타임라인처럼 보여 준다. 글을 누르면 다른 목록처럼 리더에서 열린다.
-export function XTimeline({ articles, selectedArticleId, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, retainReadRows, blockedArticleIds, listRef }: Props) {
+export function XTimeline({ articles, selectedArticleId, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, retainReadRows, publicationFor, blockedArticleIds, listRef }: Props) {
   // 인용한 글과 재게시한 글은 글쓴이가 구독 계정이 아닐 수 있어 프로필 사진을 따로 찾는다.
   const posts = useMemo(() => new Map(articles.map((article) => [article.id, parseXPost(article)])), [articles]);
   const tabStop = articles.some((article) => article.id === selectedArticleId) ? selectedArticleId : articles[0]?.id;
   const avatarOf = useXAvatars([...posts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle]));
   return <div ref={listRef} data-render-deferred={deferRows(articles.length) || undefined} className={`feedex-list-items feedex-x-timeline mx-auto w-full max-w-[600px] min-h-full sm:border-x ${isDark ? 'border-slate-800' : 'border-slate-200 bg-white'}`} data-retain-read={retainReadRows || undefined}>
-    {articles.map((article) => <XPostRow tabIndex={tabStop === article.id ? 0 : -1} blocked={Boolean(blockedArticleIds?.has(article.id))} key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={selectedArticleId === article.id} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />)}
+    {articles.map((article) => <XPostRow publishedAt={publicationFor?.(article).published_at} tabIndex={tabStop === article.id ? 0 : -1} blocked={Boolean(blockedArticleIds?.has(article.id))} key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={selectedArticleId === article.id} onSelectArticle={onSelectArticle} onOpenXPost={onOpenXPost} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />)}
   </div>;
 }
 
 // timeline은 X 폴더의 줄이다. 여러 피드가 섞인 목록에서는 그 목록의 모양에 맞춘다.
 // row는 매거진 목록의 구분선 줄, card는 카드 격자의 상자, plain은 제목 목록의 줄이다(구분선은 목록이 그린다).
 export type XRowVariant = 'timeline' | 'row' | 'card' | 'plain';
-export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, tabIndex = 0, variant = 'timeline' }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant } & Pick<Props, 'onSelectArticle' | 'onOpenXPost' | 'onUpdateArticleFields' | 'isDark'>) {
+export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, publishedAt = article.published_at, tabIndex = 0, variant = 'timeline' }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; publishedAt?: string; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant } & Pick<Props, 'onSelectArticle' | 'onOpenXPost' | 'onUpdateArticleFields' | 'isDark'>) {
   const [brokenCard, setBrokenCard] = useState<string | null>(null);
   // 여러 계정의 재게시를 하나로 묶은 행은 재게시한 사람을 모두 보여 준다.
   const repostedBy = article.reposters?.length ? article.reposters.join(', ') : post.repostedBy;
@@ -91,7 +92,7 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
         <ArticleBlockTag blocked={blocked} />
         <span className={`truncate font-bold ${strong}`}>{post.name}</span>
         <span className="truncate text-slate-500">@{post.handle}</span>
-        <span className="shrink-0 text-slate-500">· {xTime(article.published_at)}</span>
+        <span className="shrink-0 text-slate-500">· {xTime(publishedAt)}</span>
         {!article.is_read && <span role="img" aria-label={t('안 읽음', 'Unread')} className="ml-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />}
       </div>
       {post.replyTo && <p className="text-[15px] leading-5 text-slate-500">{t('', 'Replying to ')}<span className="text-sky-500">@{post.replyTo}</span>{t(' 님에게 보내는 답글', '')}</p>}

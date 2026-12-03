@@ -209,13 +209,15 @@ export function formatRelativeTime(isoDate: string): string {
   }
 }
 
-export function formatArticleDate(article: Pick<ArticleItem, 'published_at' | 'date_source'>): string {
+export type ArticlePublication = Pick<ArticleItem, 'published_at' | 'date_source'>;
+
+export function formatArticleDate(article: ArticlePublication): string {
   if (article.date_source === 'updated' || article.date_source === 'collected') return t('발행일 미제공', 'No publish date');
   return formatRelativeTime(article.published_at);
 }
 
 /** 정기 제목을 비교할 때 상대 시간이 아닌 원문 발행일과 시각을 보여 준다. */
-export function formatPublicationDate(article: Pick<ArticleItem, 'published_at' | 'date_source'>): string {
+export function formatPublicationDate(article: ArticlePublication): string {
   const date = new Date(article.published_at);
   if (article.date_source === 'updated' || article.date_source === 'collected' || !Number.isFinite(date.getTime())) return t('발행일 미제공', 'No publish date');
   return date.toLocaleString(locale(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

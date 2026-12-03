@@ -108,12 +108,12 @@ try {
   assert.equal((await read()).status, 404, 'Reader View only extracts articles from subscribed feeds');
   // 한국경제만이 아니라 모든 언론사를, 사용자가 리더 보기로 바꿀 때만이 아니라
   // 글을 열 때마다 확인한다.
-  const other = { ...rss('', updated), xmlUrl: 'https://other.test/rss', articles: [{ ...rss('', updated).articles[0], guid: 'other-story', url: 'https://other.test/post', dateSource: 'updated' }] };
+  const other = { ...rss('', updated), xmlUrl: 'https://other.example.test/rss', articles: [{ ...rss('', updated).articles[0], guid: 'other-story', url: 'https://other.example.test/post', dateSource: 'feed' }] };
   const otherFeed = await upsertFeedAndArticles(db, other);
   await db.prepare('INSERT INTO subscriptions(id,user_id,feed_id,created_at) VALUES(?,?,?,?)').bind('date-sub', user.id, otherFeed.feedId, updated).run();
   const otherRow = await db.prepare('SELECT * FROM articles WHERE feed_id=?').bind(otherFeed.feedId).first();
   let fetched = 0;
-  globalThis.fetch = async () => { fetched++; return new Response(`<script type="application/ld+json">{"@type":"BlogPosting","url":"https://other.test/post","datePublished":"2026-09-11T00:58:00+09:00","dateModified":"${updated}"}</script>`); };
+  globalThis.fetch = async () => { fetched++; return new Response(`<script type="application/ld+json">{"@type":"BlogPosting","url":"https://other.example.test/post","datePublished":"2026-09-11T00:58:00+09:00","dateModified":"${updated}"}</script>`); };
   const dateRequest = () => app.request(`/api/articles/${otherRow.id}/publication-date`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }, env);
   const verified = await (await dateRequest()).json();
   assert.equal(verified.publishedAt, published);
@@ -130,13 +130,42 @@ try {
   assert.notEqual(formatArticleDate({ published_at: published, date_source: 'original' }), '발행일 미제공');
   const privateArticle = await app.request(`/api/articles/${row.id}/publication-date`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }, env);
   assert.equal(privateArticle.status, 404, 'unsubscribed articles must not be fetched through another account');
+
+  const ingest = (id, dateSource, origin = 'https://other.example.test') => ({
+    ...other.articles[0], guid: id, url: `${origin}/${id}`, dateSource, publishedAt: updated,
+  });
+  const requestedDates = [];
+  globalThis.fetch = async (input, { signal } = {}) => {
+    requestedDates.push(String(input));
+    assert.ok(signal instanceof AbortSignal, 'first-ingest checks have a time limit');
+    if (String(input).endsWith('/unavailable')) return new Response('Unavailable', { status: 503 });
+    return new Response(`<meta property="article:published_time" content="${published}">`);
+  };
+  const fresh = [ingest('missing', 'collected'), ingest('unavailable', 'updated'), ingest('wrong-rss', 'feed'), ingest('over-limit', 'collected'), ingest('trusted', 'feed', 'https://trusted.example.test')];
+  const newDates = await upsertFeedAndArticles(db, { ...other, articles: [...other.articles, ...fresh] });
+  assert.equal(newDates.insertedCount, fresh.length);
+  assert.deepEqual(requestedDates, fresh.slice(0, 3).map((article) => article.url), 'new articles are checked only for unreliable dates, within the per-feed request limit');
+  const firstDates = (await db.prepare('SELECT a.guid,a.published_at,d.source FROM articles a JOIN article_date_checks d ON d.article_id=a.id WHERE a.feed_id=? ORDER BY a.published_at DESC,a.id DESC').bind(otherFeed.feedId).all()).results;
+  for (const id of ['missing', 'wrong-rss']) {
+    const item = firstDates.find((article) => article.guid === id);
+    assert.deepEqual({ ...item }, { guid: id, published_at: published, source: 'original' }, 'the original date and source are present on the first list fetch');
+    assert.ok(firstDates.findIndex((article) => article.guid === 'trusted') < firstDates.indexOf(item), 'the confirmed older article is correctly sorted behind a newer RSS article');
+  }
+  assert.equal(firstDates.find((article) => article.guid === 'unavailable').source, 'updated', 'a failed source check leaves the feed fallback available');
+  const firstList = await app.request(`/api/articles?scope=feed&feedId=${otherFeed.feedId}&unreadOnly=false`, { headers: { authorization: `Bearer ${token}` } }, env);
+  assert.equal(firstList.status, 200);
+  const { articles: firstRows } = await firstList.json();
+  assert.deepEqual(firstRows.map((article) => article.published_at), firstDates.map((article) => article.published_at), 'the first API list response is sorted by the stored date');
+  assert.equal(firstRows.find((article) => article.guid === 'wrong-rss').date_source, 'original');
+  await upsertFeedAndArticles(db, { ...other, articles: [...other.articles, ...fresh] });
+  assert.equal(requestedDates.length, 3, 'previously saved rows are not fetched again on ingestion');
   // 예약 실행의 발행일 확인: 한 번에 조금씩, 하나씩 차례로, 실패해도 정기 실행은 끝까지 돈다.
   const { checkFeedPublicationDates, PUBLICATION_CHECK_FEEDS, PUBLICATION_CHECK_RECENT } = await vite.ssrLoadModule('/src/server/articlePublication.ts');
   const { default: worker } = await vite.ssrLoadModule('/src/worker.ts');
   const checkDb = new LocalD1Database(':memory:', 'migrations/0001_schema.sql');
   const feedOf = async (name, count = 1) => (await upsertFeedAndArticles(checkDb, parseXmlFeedContent(
-    `<rss><channel><title>${name}</title><link>https://example.test/${name}</link>${Array.from({ length: count }, (_, index) => `<item><guid>${name}-${index}</guid><title>${name} ${index}</title><link>https://example.test/${name}/${index}</link><pubDate>${new Date(Date.UTC(2026, 0, 1) + index * 3600000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`,
-    `https://example.test/${name}.xml`,
+    `<rss><channel><title>${name}</title><link>https://publication.example.test/${name}</link>${Array.from({ length: count }, (_, index) => `<item><guid>${name}-${index}</guid><title>${name} ${index}</title><link>https://publication.example.test/${name}/${index}</link><pubDate>${new Date(Date.UTC(2026, 0, 1) + index * 3600000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`,
+    `https://publication.example.test/${name}.xml`,
   ))).feedId;
   const feedIds = [];
   for (let index = 0; index < PUBLICATION_CHECK_FEEDS * 2 + 10; index++) feedIds.push(await feedOf(`check-${index}`));
