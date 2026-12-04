@@ -151,7 +151,7 @@ type XThread = { html: string; url: string; thread: true; partial?: true };
 type ParentState = 'visible' | 'missing' | 'unconfirmed';
 
 /** `partial`은 답글인데 미러가 원글을 불러오지 못한 사본이다. 기기는 저장하지 않는다. */
-export async function fetchXThread(url: string, feedHtml?: string | null, db?: D1DatabaseLike, feedTitle?: string): Promise<XThread> {
+export async function fetchXThread(url: string, feedHtml?: string | null, db?: D1DatabaseLike, feedTitle?: string, loadFeedHtml?: () => Promise<string | null>): Promise<XThread> {
   const match = STATUS.exec(url);
   if (!match) throw new Error('X 글 주소가 아닙니다.');
   const [, username, id] = match;
@@ -188,6 +188,12 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
       // 미러의 'Replying to'는 계정만 가리킬 때도 있다. 앞 글 영역의 표시나 RSS의 답글 표기가 있어야 누락으로 본다.
       const expectsParent = /^R to @[a-z\d_]{1,15}:/i.test(feedTitle || '') || Boolean(before?.querySelector('.timeline-item:is(.unavailable, .earlier-replies)'));
       const parent: ParentState = before?.querySelector('.timeline-item .tweet-header') ? 'visible' : expectsParent ? 'missing' : 'unconfirmed';
+      // 인용 상자가 비었으면(인용한 글이 X 아티클) 그 글의 RSS 본문을 한 번만 받아 인용 글을 채운다.
+      const quoteBox = [...main.querySelectorAll('.quote')][0];
+      if (loadFeedHtml && quoteBox && !quoteBox.querySelector('.quote-text')?.textContent?.trim()) {
+        const load = loadFeedHtml; loadFeedHtml = undefined;
+        feedHtml = await load() || feedHtml;
+      }
       // 이 글이 X 아티클이면 미러의 아티클 페이지에서 본문을 받아 카드 대신 펼친다. 못 받으면 카드로 둔다.
       const articleCard = [...main.querySelectorAll('.article-card .card-container')].find((node) => !node.matches('.quote *'));
       const articlePage = /\/i\/article\/(\d{1,20})/.exec(articleCard?.getAttribute('href') || '')?.[1] === id ? await fetchXArticlePage(provider, id) : null;

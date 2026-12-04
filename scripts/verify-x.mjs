@@ -445,6 +445,16 @@ try {
     assert.equal(articleQuote?.innerHTML, 'This is a preview of the Year Ahead.<br><br>Are quantum fears overrated?');
     const otherQuote = parseHTML((await fetchXThread('https://x.com/sama/status/2111130577789493708', articleFeed.replace('quoted/status/1999', 'someone/status/42'))).html).document.querySelector('.post.main .quote .text');
     assert.equal(otherQuote?.textContent, '인용 글 열기', '다른 글을 인용한 RSS 본문은 쓰지 않는다.');
+    // 다른 글을 열 때 계정 RSS는 인용 상자가 빌 때만 받는다(미러 요청 한도를 아낀다).
+    let loads = 0;
+    const loader = async () => { loads++; return articleFeed; };
+    const loaded = parseHTML((await fetchXThread('https://x.com/sama/status/2111130577789493711', null, undefined, undefined, loader)).html).document.querySelector('.post.main .quote .text');
+    assert.equal(loaded?.innerHTML, 'This is a preview of the Year Ahead.<br><br>Are quantum fears overrated?');
+    assert.equal(loads, 1);
+    pageMode = 'ok';
+    await fetchXThread('https://x.com/sama/status/2111130577789493712', null, undefined, undefined, loader);
+    assert.equal(loads, 1, '인용 본문이 있으면 RSS를 받지 않는다.');
+    pageMode = 'quote-article';
     // 이 글이 X 아티클이면 카드 대신 미러 아티클 페이지의 본문을 펼친다(앱 안에서 아티클을 읽는다).
     pageMode = 'article';
     const articleDoc = parseHTML((await fetchXThread('https://x.com/writer/status/2111130577789493709')).html).document;
