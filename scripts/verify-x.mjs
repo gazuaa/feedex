@@ -393,7 +393,7 @@ try {
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
     const { fullXPhotoUrl } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
-    // 작성자·멘션 프로필을 누르면 x.com 대신 앱에 알린다(앱이 구독한 피드나 구독 미리보기를 연다).
+    // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 X 앱으로 넘긴다).
     {
       const { xFrameTools } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
       const { X_THREAD_MARK: mark } = await vite.ssrLoadModule('/src/shared/xThreadStyle.ts');

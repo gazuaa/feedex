@@ -361,10 +361,6 @@ export function openPhotoViewer(rawUrls: string[], startIndex = 0) {
   return () => { if (mobile) { if (!closing && !closed) { closing = true; releaseHistory(); } } else close(); };
 }
 
-/** 프레임 안 X 프로필 링크를 눌렀을 때 앱 전체에 알리는 이벤트 */
-export const X_PROFILE_EVENT = 'feedex:x-profile';
-export interface XProfileRequest { username: string; url: string }
-
 export interface XQuoteHint {
   text: string;
   name?: string;
@@ -389,12 +385,10 @@ export function useXPostFrame(frame: RefObject<HTMLIFrameElement | null>, onOpen
         openInApp(target, opensOriginalSeparately());
         return;
       }
-      // 작성자·멘션 프로필은 x.com 대신 FeedEx 안에서 연다. 앱(App)이 구독한 계정이면 그 피드를, 아니면 구독 미리보기를 띄운다.
+      // 작성자·멘션 프로필도 아티클처럼 X 앱이 받게 연다(홈 화면 앱에서는 앱 안 사파리 창 대신 X 앱으로 넘어간다).
       const profile = event.data?.sfeedXProfile;
       if (typeof profile === 'string') {
-        const account = xProfile(profile);
-        if (account) window.dispatchEvent(new CustomEvent<XProfileRequest>(X_PROFILE_EVENT, { detail: account }));
-        else openInApp(profile.replace(/^http:/i, 'https:'), opensOriginalSeparately());
+        openInApp(xProfile(profile)?.url || profile.replace(/^http:/i, 'https:'), opensOriginalSeparately());
         return;
       }
       const url = event.data?.sfeedXPost;

@@ -64,7 +64,7 @@ import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
 import { isXProfileFeed, xProfile } from './shared/xFeed';
 import { listenFrameKeys, SHARE_ARTICLE_EVENT } from './client/frameKeys';
-import { X_PROFILE_EVENT, type XProfileRequest, type XQuoteHint } from './client/xPostFrame';
+import type { XQuoteHint } from './client/xPostFrame';
 import { xFolderIds, parseXPost } from './client/xTimeline';
 import { rememberXAvatars } from './client/xAvatars';
 import { ReaderSync } from './client/readerSync';
@@ -247,9 +247,6 @@ export const App: React.FC = () => {
     return params.has('x_callback') ? 'x' : params.get('panel') === OPML_BROWSER_PANEL ? 'opml' : 'curated';
   });
   const [discoverOpen, setDiscoverOpen] = useState(() => discoverTab !== 'curated');
-  // X 글에서 누른 계정처럼, 피드 찾기 창을 열며 검색칸에 넣어 둘 값. 창이 닫히면 비운다.
-  const [discoverQuery, setDiscoverQuery] = useState('');
-  useEffect(() => { if (!discoverOpen) setDiscoverQuery(''); }, [discoverOpen]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches);
   const isMobile = useMobileViewport();
   const platform = installPlatform(navigator.userAgent, navigator.maxTouchPoints);
@@ -1108,28 +1105,6 @@ export const App: React.FC = () => {
     setXPostTarget({ articleId: article.id, url, quote: quote || null });
   };
   useEffect(() => { setXPostTarget(null); }, [user?.id, activeScope, activeFeedId, activeFolderId]);
-  // X 글 화면에서 프로필을 누르면 x.com 대신 앱 안에서 연다. 구독한 계정이면 그 피드로 가고, 아니면 구독 미리보기를 띄운다.
-  const openXProfile = useRef<(username: string) => void>(() => {});
-  openXProfile.current = (username) => {
-    const feed = subscriptions.find((sub) => xProfile(sub.xml_url)?.username === username);
-    if (feed) {
-      setXPostTarget(null);
-      if (isMobile) { handleSelectScope('feed', null, feed.feed_id); setMobileSidebarOpen(false); }
-      else handleSelectDesktopScope('feed', null, feed.feed_id);
-      return;
-    }
-    setDiscoverTab('curated');
-    setDiscoverQuery(`@${username}`);
-    setDiscoverOpen(true);
-  };
-  useEffect(() => {
-    const listen = (event: Event) => {
-      const username = (event as CustomEvent<XProfileRequest>).detail?.username;
-      if (username) openXProfile.current(username);
-    };
-    window.addEventListener(X_PROFILE_EVENT, listen);
-    return () => window.removeEventListener(X_PROFILE_EVENT, listen);
-  }, []);
 
   const handleToggleRead = useCallback(
     (article: ArticleItem, e?: React.MouseEvent) => {
@@ -2224,7 +2199,6 @@ export const App: React.FC = () => {
       <DiscoverModal
         isOpen={discoverOpen}
         initialTab={discoverTab}
-        initialQuery={discoverQuery}
         onClose={() => setDiscoverOpen(false)}
         curatedFeeds={curatedFeeds}
         folders={folders}
