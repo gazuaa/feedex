@@ -64,7 +64,7 @@ function BioText({ text }: { text: string }) {
  * X 글 화면에서 누른 프로필. 인용 글을 누르면 열리는 X 글 화면처럼 보던 글 자리에서 그 계정의 최근 공개 글을
  * X 목록 모양으로 보여 준다. 글을 누르면 이 안에서 그 글을 열고, 돌아가기로 목록과 원래 글로 돌아간다.
  */
-export function XProfilePanel({ accountId, source, target, onBack, isDark }: { accountId: string; source: ArticleItem; target: XProfileTarget; onBack: () => void; isDark: boolean }) {
+export function XProfilePanel({ accountId, source, target, onBack, onNotice, isDark }: { accountId: string; source: ArticleItem; target: XProfileTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean }) {
   const handle = target.url.split('/')[3] || 'X';
   const [response, setResponse] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
@@ -122,7 +122,7 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
   const openOnX = () => openLink(target.url);
   const line = isDark ? 'border-slate-800' : 'border-slate-200';
 
-  if (openPost) return <XPostPanel key={openPost} accountId={accountId} source={source} target={{ articleId: source.id, url: openPost }} onBack={() => setOpenPost(null)} isDark={isDark} />;
+  if (openPost) return <XPostPanel key={openPost} accountId={accountId} source={source} target={{ articleId: source.id, url: openPost }} onBack={() => setOpenPost(null)} onNotice={onNotice} isDark={isDark} />;
   const open = (article: ArticleItem, url = article.url) => setOpenPost(url);
   return <section aria-label={t(`@${handle} X 프로필`, `@${handle} on X`)} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
     <header className={`feedex-linked-post-header flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>

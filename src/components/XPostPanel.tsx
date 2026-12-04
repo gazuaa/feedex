@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ExternalLink, Languages, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { ChevronLeft, ExternalLink, Languages, Loader2, RefreshCw, Share2, Sparkles } from 'lucide-react';
 import { apiRequest, type ArticleItem } from '../client/api';
+import { copyText } from '../client/share';
+import { ArticleShareMenu } from './ArticleShareMenu';
 import { readContent, writeContent } from '../client/deviceContent';
 import { AiSummaryCard, WebPager } from './ArticleDrawer';
 import { framedCopy, useMobileViewport } from '../client/mobile';
@@ -20,6 +22,12 @@ type Summary = { copy: Copy; open: boolean; pending: boolean; text?: string; err
 const PREVIEW_HOLD_MS = 3000;
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** 사본에서 이 글 본문 글자를 읽는다. 공유할 때 제목으로 쓴다. */
+function postTextOf(html: string): string {
+  const match = /<article\b[^>]*\bclass="[^"]*\bmain\b[^"]*"[^>]*>[\s\S]*?<div\b[^>]*\bclass="[^"]*\btext\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
+  return match ? match[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim() : '';
+}
+
 /** 미러 서버가 긴 글을 일부만 잘라 보낸 경우, 인용 원문에 있던 전체 글로 본문을 복원한다. */
 function enhanceCopyHtml(html: string, quote?: XPost['quote']): string {
   if (!quote?.text) return html;
@@ -36,7 +44,7 @@ function enhanceCopyHtml(html: string, quote?: XPost['quote']): string {
 }
 
 /** 구독 목록을 바꾸지 않고 인용 글·댓글을 현재 본문 영역에서 읽는다. */
-export function XPostPanel({ accountId, source, target, onBack, isDark }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; isDark: boolean }) {
+export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean }) {
   const [trail, setTrail] = useState([target.url]), [retry, setRetry] = useState(0);
   const [hints, setHints] = useState<Map<string, XPost['quote']>>(new Map());
   const [copy, setCopy] = useState<Copy | null>(null), [error, setError] = useState('');
@@ -54,6 +62,7 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
   const summaryRequest = useRef<AbortController | null>(null);
   const activeSummary = summary?.copy === activeCopy ? summary : null;
   const isMobile = useMobileViewport();
+  const [sharing, setSharing] = useState(false);
   // 휴대폰에서는 이 화면과 그 안에서 넘어간 글마다 기록을 한 칸씩 쌓는다(pushReaderLayer). 그래야 iOS 가장자리 밀기가
   // 목록이 아니라 바로 전 글로 돌아간다. 닫기는 기록 이동이 하고, 기록을 쓰지 않는 컴퓨터에서는 직접 닫는다.
   const layers = useRef<ReaderLayer[]>([]);
@@ -199,6 +208,10 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
       return () => clearTimeout(timer);
     }
   }, [isReady, holdingPreview]);
+  // 공유는 지금 보는 글(인용·댓글에서 넘어간 글 포함)을 다른 글처럼 공유 메뉴로 보낸다. 제목은 그 글의 본문이다.
+  const sharedTitle = (activeQuote?.text || (activeCopy ? postTextOf(activeCopy.html) : '') || t(`@${handle}의 X 글`, `X post by @${handle}`)).slice(0, 280);
+  const sharedPost: ArticleItem = { ...source, id: `x-post:${url}`, url, title: sharedTitle, thumbnail_url: url === source.url ? source.thumbnail_url : null, summary: null, content_html: null, full_content_html: null, ai_summary: null };
+  const copyLink = async () => onNotice?.(await copyText(url) ? t('링크를 복사했어요.', 'Link copied.') : t('링크를 복사하지 못했어요. 원문을 열어 주소를 복사해 주세요.', 'Could not copy the link. Open the original to copy its address.'));
   const frameTitle = t(`${activeQuote?.name || handle} X 글`, `X post by ${activeQuote?.name || handle}`);
   const frameStyle = { colorScheme: isDark ? 'dark' : 'light' } as const;
   const translateAction = translating ? t('번역 취소', 'Cancel translation') : showTranslation ? t('원문 보기', 'Show original') : t('번역', 'Translate');
@@ -216,6 +229,7 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
         {activeSummary?.pending ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}
         <span className="hidden sm:inline text-xs font-semibold">{t('요약', 'Summary')}</span>
       </button>
+      <button type="button" aria-label={t('글 공유', 'Share post')} title={t('글 공유', 'Share post')} aria-expanded={sharing} aria-haspopup="dialog" className="p-3" onClick={() => setSharing(true)}><Share2 size={19} /></button>
       <button type="button" aria-label={t('X 글 새로고침', 'Reload X post')} className="p-3" onClick={() => { setCopy(null); setRetry((value) => value + 1); }}><RefreshCw size={19} /></button>
       <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('X에서 열기', 'Open on X')} className="p-3"><ExternalLink size={19} /></a>
     </header>
@@ -259,5 +273,6 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
         />
       )}
     </div></div></WebPager>
+    {sharing && <ArticleShareMenu article={sharedPost} isDark={isDark} isMobile={isMobile} onClose={() => setSharing(false)} onCopyLink={() => void copyLink()} onNotice={(text) => onNotice?.(text)} />}
   </section>;
 }

@@ -2002,7 +2002,7 @@ export const App: React.FC = () => {
         }
         reader={
           <ErrorBoundary fallbackTitle={t("본문을 표시하는 중 오류가 발생했습니다", "Could not display the article")} onReset={() => { setXPostTarget(null); setXProfileTarget(null); setSelectedArticleId(null); }}>
-            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle} target={xProfileTarget} onBack={() => setXProfileTarget(null)} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} isDark={isDark} /> : <ArticleDrawer
+            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle} target={xProfileTarget} onBack={() => setXProfileTarget(null)} onNotice={setNotice} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} onNotice={setNotice} isDark={isDark} /> : <ArticleDrawer
               key={selectedArticle?.id || 'empty-reader'}
               article={selectedArticle}
               resources={articleResources}
