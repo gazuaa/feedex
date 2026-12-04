@@ -7,6 +7,7 @@ import { useXAvatars, xAvatarFailed } from '../client/xAvatars';
 import { t } from '../shared/i18n';
 import { deferRows } from '../client/mobileScrollRecovery';
 import { isXStatusUrl, xStatusId, xStatusTime } from '../shared/xFeed';
+import { xArticleCardTarget } from '../client/share';
 
 // 만료된 X 카드 이미지(pbs.twimg.com/card_img/...)는 글마다 한 번만 미러에서 새 주소를 받아온다.
 const refreshedCards = new Set<string>();
@@ -100,9 +101,11 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
       {post.replyTo && <p className="text-[15px] leading-5 text-slate-500">{t('', 'Replying to ')}<span className="text-sky-500">@{post.replyTo}</span>{t(' 님에게 보내는 답글', '')}</p>}
       {post.text && <p className={`feedex-x-text mt-0.5 whitespace-pre-wrap break-words leading-snug line-clamp-[14] ${strong}`}>{post.text}</p>}
       <MediaGrid media={post?.media || []} line={line} onImageError={refreshExpiredImage} />
-      {post.card && <a href={post.card.href} target="_blank" rel="noopener noreferrer" onClick={(event) => {
+      {/* X 아티클 카드의 /i/article/번호는 아티클 번호가 아니라 글 번호다. 그 주소로는 X도 못 여니 그 글을 앱 안에서 연다. */}
+      {post.card && <a href={xArticleCardTarget(post.card.href) || post.card.href} target="_blank" rel="noopener noreferrer" onClick={(event) => {
         stop(event);
-        const url = event.currentTarget.href;
+        const articleStatus = xStatusId(xArticleCardTarget(post.card!.href));
+        const url = articleStatus ? `https://x.com/${post.handle}/status/${articleStatus}` : event.currentTarget.href;
         if (!onOpenXPost || !isXStatusUrl(url)) return;
         event.preventDefault();
         if (xStatusId(url) === xStatusId(article.url)) onSelectArticle(article);

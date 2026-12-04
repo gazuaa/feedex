@@ -542,6 +542,12 @@ try {
     const desktopQuotedRow = renderToStaticMarkup(React.createElement(XTimeline, { articles: [{ ...base, id: 'q1', title: '> hermes migrate grok-bot', url: 'https://x.com/NousResearch/status/2117326444669857941', content_html: '<p>hermes</p><hr/><blockquote><b>Elon Musk (@elonmusk)</b><p><p>The cost of serving Grok Bot</p></p><footer>— <cite><a href="https://x.com/elonmusk/status/2116992258520064397">https://x.com/elonmusk/status/2116992258520064397</a></cite></footer></blockquote>' }], selectedArticleId: null, onSelectArticle() {}, onOpenXPost() {}, isDark: false, listRef: { current: null } }));
     assert.doesNotMatch(desktopQuotedRow, /href="https:\/\/x\.com\/elonmusk\/status\/2116992258520064397"/, 'a quote in the list opens the post first, not the quoted post');
     assert.match(quotedRow, /h-5 w-5[^"]*"[^>]*>E<\/span><span class="truncate font-bold[^"]*">Elon Musk/);
+    // 미러 RSS의 인용 글에는 날짜가 없어 글 번호에서 읽어 보여 준다.
+    assert.match(quotedRow, /@elonmusk<\/span><span class="shrink-0 text-slate-500">· [^<]+<\/span>/);
+    // X 아티클 카드의 /i/article/번호는 글 번호다. X도 못 여는 그 주소 대신 그 글 주소를 건다.
+    const articleCardRow = renderToStaticMarkup(React.createElement(XTimeline, { articles: [{ ...base, id: 'a1', title: 'RT by @Delphi: Bitcoin, Choose Your Fighter', feed_title: 'Delphi Digital (@Delphi)', url: 'https://x.com/ceterispar1bus/status/2128643585834729945', content_html: '<p>Bitcoin, Choose Your Fighter</p><hr/><a href="https://x.com/i/article/2128643585834729945"><img src="https://pbs.twimg.com/media/card.jpg"><br><b>Bitcoin, Choose Your Fighter</b></a>' }], selectedArticleId: null, onSelectArticle() {}, onOpenXPost() {}, isDark: false, listRef: { current: null } }));
+    assert.match(articleCardRow, /href="https:\/\/x\.com\/i\/status\/2128643585834729945"/);
+    assert.doesNotMatch(articleCardRow, /i\/article\//);
   } finally { globalThis.DOMParser = previous; }
   const { fetchAndParseFeed } = await vite.ssrLoadModule('/src/server/rssParser.ts');
   rssMode = 'fallback';
