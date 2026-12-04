@@ -95,7 +95,10 @@ export function parseXPost(article: ArticleItem, Parser: typeof DOMParser | unde
     copy.querySelector('footer')?.remove();
     copy.querySelectorAll('img, video').forEach((img) => img.remove());
     copy.querySelectorAll('br').forEach((br) => br.replaceWith('\u2028'));
-    const allP = [...quote.querySelectorAll('p')].map(textOf).filter(Boolean).join('\n\n');
+    // 인용 글에 링크 카드가 있으면 미러가 '<b>Link</b>' 뒤에 카드 설명을 <p>로 붙인다. 그것은 인용 글 본문이 아니다.
+    const cardMark = [...quote.querySelectorAll('b')].find((node) => node.textContent?.trim() === 'Link');
+    const ownParagraph = (node: Element) => !cardMark || !(cardMark.compareDocumentPosition(node) & 4 /* DOCUMENT_POSITION_FOLLOWING */);
+    const allP = [...quote.querySelectorAll('p')].filter(ownParagraph).map(textOf).filter(Boolean).join('\n\n');
     const directText = (copy.textContent || '').replace(/[ \t]*[\r\n]+[ \t]*/g, '\n').replace(/[ \t]*\u2028[ \t]*/g, '\n').trim();
     const quoteText = allP || directText;
     post.quote = { name: who?.[1] || who?.[2] || '', handle: who?.[2] || statusUser(quoteUrl) || '', text: quoteText, href: quoteUrl, media: mediaOf(quote) };

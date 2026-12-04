@@ -122,7 +122,7 @@ try {
   assert.equal((await db.prepare("SELECT encrypted_value FROM integration_settings WHERE name='x_oauth'").first()).encrypted_value, storedSettings.encrypted_value);
   assert.equal((await putSettings({ clientId: 'client-id', clientSecret: 'server-only-secret' }, token, { ...env, OWNER_EMAIL: setupEnv.OWNER_EMAIL })).status, 400, '환경 변수로 관리하는 키를 화면에서 덮어쓰지 않는다.');
 
-  let apiCalls = [], rssCalls = [], apiMode = 'ok', rssMode = 'ok', pageMode = 'ok';
+  let apiCalls = [], rssCalls = [], apiMode = 'ok', rssMode = 'ok', pageMode = 'ok', linkPageCalls = 0;
   // 공개 미러의 글 페이지: 본문, 인용, 사진, GIF, 댓글 묶음, 더 보기. 위험한 글자와 링크를 일부러 섞는다.
   const statusPage = (user) => `<!doctype html><html><head><title>Example | Mirror</title><script>alert(1)</script></head><body><nav><a href="/settings">Preferences</a></nav><div class="conversation"><div class="main-thread">
     <div id="m" class="main-tweet"><div class="timeline-item"><div class="tweet-body"><div><div class="tweet-header"><a class="tweet-avatar" href="/${user}"><img class="avatar round" src="/pic/profile_images%2F1%2Fme_bigger.jpg"></a><div class="tweet-name-row"><div class="fullname-and-username"><a class="fullname" href="/${user}">Main &lt;b&gt;Name</a><a class="username" href="/${user}">@${user}</a></div><span class="tweet-date"><a href="/${user}/status/2000000000000000001#m" title="Nov 2, 2026 · 6:42 PM UTC">1h</a></span></div></div></div>
@@ -181,6 +181,8 @@ try {
       if (url.searchParams.has('pagination_token')) return Response.json({ data: [{ id: '3', username: 'third', name: 'Third' }], meta: { result_count: 1 } });
       return Response.json({ data: [{ id: '1', username: 'NASA', name: 'NASA', protected: false, profile_image_url: 'https://pbs.twimg.com/a.jpg' }, { id: '2', username: 'private', name: 'Private', protected: true }], meta: { next_token: '0123456789abcdef' } });
     }
+    // 카드를 빼먹는 미러로 받은 글의 링크 페이지(대표 정보로 카드를 만든다).
+    if (url.hostname === 'bonsai.example.test') { linkPageCalls++; return new Response(`<html><head><meta property="og:title" content="Bonsai: A post-quantum signature"><meta content="Zakura's SPHINCS &amp; SHA-2 signatures." property="og:description"><meta property="og:image" content="/social.png"></head><body></body></html>`, { headers: { 'Content-Type': 'text/html' } }); }
     // nitterts는 글 페이지만 받는다(RSS를 끈 미러).
     assert.ok(['nitter.mie.foundation', 'ruf.st', 'nitterts.pages.dev'].includes(url.hostname));
     if (url.hostname === 'nitterts.pages.dev') assert.ok(/\/(status|article)\//.test(url.pathname), 'nitterts에는 글 페이지만 묻는다.');
@@ -209,6 +211,9 @@ try {
       if (pageMode === 'unavailable-parent') return new Response(replyPage(false).replace('<div id="m" class="main-tweet">', '<div class="before-tweet"><div class="timeline-item unavailable"><a class="unavailable-box" href="/parent/status/100">Unavailable</a></div></div><div id="m" class="main-tweet">'));
       if (pageMode === 'profile-mention') return new Response(replyPage(false).replace('href="/parent">@parent</a></div><div class="tweet-content media-body">', 'href="/Gemini">@Gemini</a></div><div class="tweet-content media-body"><a href="/Gemini">@Gemini</a> '));
       if (pageMode === 'quote-article') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote-text">[\s\S]*?<\/div>/, ''));
+      // 미러 순서를 바꾸지 않도록 첫 미러는 '글 없음' 안내로 넘긴다.
+      if (pageMode === 'mie-down-cardless' && url.hostname === 'nitter.mie.foundation') return new Response('<html><body><div class="error-panel"><span>Tweet not found</span></div></body></html>');
+      if (pageMode === 'cardless-link' || pageMode === 'mie-down-cardless') return new Response(statusPage(url.pathname.split('/')[1]).replace('<a href="https://example.test/a" onclick="x()">site</a>', '<a href="https://bonsai.example.test/">bonsai.example.test</a>'));
       if (pageMode === 'quote-no-media') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote-media-container">[\s\S]*?<\/div>/, ''));
       if (pageMode === 'card-refresh') return new Response(statusPage(url.pathname.split('/')[1]).replace('<p class="tweet-published">', '<div class="card large"><a class="card-container" href="https://hark.com/"><div class="card-image-container"><div class="card-image"><img src="/pic/card_img%2F2117762426506768385%2FJUwJy2wG%3Fformat%3Djpg%26name%3D800x419"></div></div></a></div><p class="tweet-published">'));
       return new Response(statusPage(url.pathname.split('/')[1]));
@@ -437,6 +442,16 @@ try {
     assert.equal(mentionDocument.querySelector('.post.main .replying, .parent-missing'), null);
     assert.equal(mentionDocument.querySelector('.post.main .text a')?.getAttribute('href'), 'https://x.com/Gemini');
     assert.ok(mentionDocument.querySelector('.post.main .quote-post'));
+    // nitterts는 글의 링크 카드를 빼고 보낸다. 그 미러로 받은 글은 링크 페이지의 대표 정보로 카드를 만든다. 카드를 주는 미러에서는 링크 페이지를 받지 않는다.
+    pageMode = 'cardless-link';
+    const withCard = parseHTML((await fetchXThread('https://x.com/ZakuraZcash/status/2128393029845450819')).html).document;
+    assert.equal(linkPageCalls, 0, '카드를 주는 미러의 글은 링크 페이지를 받지 않는다');
+    assert.equal(withCard.querySelector('.post.main .card'), null);
+    pageMode = 'mie-down-cardless';
+    const filled = parseHTML((await fetchXThread('https://x.com/ZakuraZcash/status/2128393029845450819')).html).document.querySelector('.post.main a.card');
+    assert.equal(linkPageCalls, 1);
+    assert.deepEqual([filled?.getAttribute('href'), filled?.querySelector('img')?.getAttribute('src'), filled?.querySelector('strong')?.textContent, filled?.querySelector('small')?.textContent, filled?.querySelector('em')?.textContent],
+      ['https://bonsai.example.test/', 'https://bonsai.example.test/social.png', 'Bonsai: A post-quantum signature', "Zakura's SPHINCS & SHA-2 signatures.", 'bonsai.example.test']);
     pageMode = 'quote-no-media';
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
@@ -553,6 +568,9 @@ try {
   const quoted = parse({ title: '> hermes migrate grok-bot', url: 'https://x.com/NousResearch/status/2117326444669857941', content_html: '<p>&gt; hermes migrate grok-bot</p>\n<hr/>\n<blockquote>\n<b>Elon Musk (@elonmusk)</b>\n<p>\n<p>The cost of serving Grok Bot was unsustainably high relative to revenue</p>\n\n</p>\n<footer>\n— <cite><a href="https://x.com/elonmusk/status/2116992258520064397">https://x.com/elonmusk/status/2116992258520064397</a>\n</footer>\n</blockquote>' });
   assert.deepEqual([quoted.name, quoted.handle, quoted.avatar, quoted.text, quoted.repostedBy, quoted.media.length, quoted.card], ['Nous Research', 'NousResearch', 'https://pbs.twimg.com/profile_images/1/me.jpg', '> hermes migrate grok-bot', null, 0, null]);
   assert.deepEqual(quoted.quote, { name: 'Elon Musk', handle: 'elonmusk', text: 'The cost of serving Grok Bot was unsustainably high relative to revenue', href: 'https://x.com/elonmusk/status/2116992258520064397', media: [] });
+  // 인용 글에 링크 카드가 있으면 미러가 '<b>Link</b>' 뒤에 카드 설명을 <p>로 붙인다. 그 설명은 인용 글 본문이 아니다.
+  const quotedCard = parse({ title: 'Moving fast.', url: 'https://x.com/someone/status/2128400000000000000', content_html: '<p>Moving fast.</p>\n<hr/>\n<blockquote>\n<b>Zakura (@ZakuraZcash)</b>\n<p>\n<p>Zcash is rapidly transitioning to post-quantum.<br>\n<br>\n<a href="https://bonsai.zakura.com/">bonsai.zakura.com/</a></p>\n<hr/>\n<b>Link</b><br>\n<a href="https://bonsai.zakura.com/"><img src="https://pbs.twimg.com/card_img/1/a?format=png" /><br><b>Bonsai: A post-quantum signature</b></a>\n<p>Bonsai (ZPQ-SHA2-160): why a post-quantum signature for Zcash uses SHA-2.</p>\n</p>\n<footer>\n— <cite><a href="https://x.com/ZakuraZcash/status/2128393029845450819">x</a></cite>\n</footer>\n</blockquote>' });
+  assert.equal(quotedCard.quote.text, 'Zcash is rapidly transitioning to post-quantum.\n\nbonsai.zakura.com/', '카드 설명은 인용 글 본문에 넣지 않는다');
   // 실제 미러 RSS 모양(2026-11-26): 글 없이 GIF만 올린 글은 제목이 'Gif'이고 GIF는 <video poster><source mp4>로 온다.
   const gifOnly = parse({ title: 'Gif', url: 'https://x.com/LynAldenContact/status/2125000000000000001', content_html: '<video poster="https://pbs.twimg.com/tweet_video_thumb/HX2Rp6jWsAA2jAc.jpg" controls=""><source src="https://video.twimg.com/tweet_video/HX2Rp6jWsAA2jAc.mp4" type="video/mp4"></video>\n<hr/>\n<blockquote>\n<b>Will (@WClemente)</b>\n<p>\n<p>Nice 👍</p>\n<img src="https://pbs.twimg.com/media/HX1j18QWoAAx65I.jpg" />\n</p>\n<footer>\n— <cite><a href="https://x.com/WClemente/status/2124964381335105894">x</a></cite>\n</footer>\n</blockquote>' });
   assert.deepEqual(gifOnly.media, [{ src: 'https://pbs.twimg.com/tweet_video_thumb/HX2Rp6jWsAA2jAc.jpg', video: false, gif: 'https://video.twimg.com/tweet_video/HX2Rp6jWsAA2jAc.mp4' }], 'GIF는 목록에서 재생할 mp4와 미리보기로 읽는다.');

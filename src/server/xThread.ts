@@ -6,6 +6,8 @@ import { originalUrl, pageProviders, readFeed, restProvider, restingUntil } from
 import { xStatusTime } from '../shared/xFeed';
 import { xThreadAuthorLink, X_THREAD_MARK, X_THREAD_STYLE, X_VIDEO_STYLE } from '../shared/xThreadStyle';
 import { lang, t } from '../shared/i18n';
+import { fetchLinkCard, type LinkCard } from './previewImage';
+import { publicPageUrl } from './rssBuilder';
 export { isXStatusUrl as xStatusUrl } from '../shared/xFeed';
 
 // x.com은 로그인하지 않은 사람에게 댓글을 몇 개만 보여 주고, 다른 사이트의 프레임도 거부한다.
@@ -151,6 +153,29 @@ type XThread = { html: string; url: string; thread: true; partial?: true };
 type ParentState = 'visible' | 'missing' | 'unconfirmed';
 
 /** `partial`은 답글인데 미러가 원글을 불러오지 못한 사본이다. 기기는 저장하지 않는다. */
+/**
+ * 미러 가운데 nitterts는 글의 링크 카드(그림·제목·설명)를 빼고 본문의 링크만 준다. 그 미러로 받은 글은 카드가 사라지므로
+ * 이 글의 첫 바깥 링크 페이지에서 대표 정보를 읽어 카드를 만든다. 미러가 카드를 줬으면 그것을 쓴다.
+ */
+const CARDLESS_PROVIDERS = new Set(['https://nitterts.pages.dev']);
+async function missingLinkCard(main: Element, provider: string): Promise<LinkCard | null> {
+  // 카드를 주는 미러에서 카드가 없으면 X도 카드를 만들지 않은 글이다. 그때는 링크 페이지를 받지 않는다.
+  if (!CARDLESS_PROVIDERS.has(provider)) return null;
+  const outside = (node: Element) => !node.matches('.quote *');
+  if ([...main.querySelectorAll('.card')].some(outside)) return null;
+  const hosts = new Set([provider, ...pageProviders].map((item) => new URL(item).hostname));
+  const href = [...main.querySelectorAll('.tweet-content a[href]')].filter(outside)
+    .map((node) => node.getAttribute('href') || '')
+    .find((value) => {
+      try {
+        const host = new URL(value).hostname.toLowerCase();
+        return /^https?:\/\//i.test(value) && !hosts.has(host) && !/(?:^|\.)(?:x\.com|twitter\.com|t\.co|twimg\.com)$/.test(host);
+      } catch { return false; }
+    });
+  if (!href) return null;
+  try { return await fetchLinkCard(publicPageUrl(href), 4000); } catch { return null; }
+}
+
 export async function fetchXThread(url: string, feedHtml?: string | null, db?: D1DatabaseLike, feedTitle?: string, loadFeedHtml?: () => Promise<string | null>): Promise<XThread> {
   const match = STATUS.exec(url);
   if (!match) throw new Error('X 글 주소가 아닙니다.');
@@ -197,7 +222,8 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
       // 이 글이 X 아티클이면 미러의 아티클 페이지에서 본문을 받아 카드 대신 펼친다. 못 받으면 카드로 둔다.
       const articleCard = [...main.querySelectorAll('.article-card .card-container')].find((node) => !node.matches('.quote *'));
       const articlePage = /\/i\/article\/(\d{1,20})/.exec(articleCard?.getAttribute('href') || '')?.[1] === id ? await fetchXArticle(provider, id, db) : null;
-      const result = { html: threadDocument(page, main, provider, url, feedHtml, parent, articlePage), url, thread: true as const };
+      const linkCard = articleCard ? null : await missingLinkCard(main, provider);
+      const result = { html: threadDocument(page, main, provider, url, feedHtml, parent, articlePage, linkCard), url, thread: true as const };
       // 답글인데 원글이 없으면 그 미러가 대화를 불러오지 못한 것이다. 다른 미러를 한 번 더 보고, 그래도 없으면 원글 없이 보여 준다.
       pageMissed.delete(provider);
       if (parent !== 'missing') return result;
@@ -291,7 +317,7 @@ export function xThreadSummaryPosts(html: string) {
   } as const));
 }
 
-function threadDocument(document: Element, main: Element, provider: string, statusUrl: string, feedHtml: string | null | undefined, parent: ParentState, articlePage: Element | null = null): string {
+function threadDocument(document: Element, main: Element, provider: string, statusUrl: string, feedHtml: string | null | undefined, parent: ParentState, articlePage: Element | null = null, linkCard: LinkCard | null = null): string {
   // 아티클은 다른 미러에서 받을 수 있어, 글 페이지 미러 주소는 모두 X 주소로 바꾼다.
   const hosts = new Set([provider, ...pageProviders].map((item) => new URL(item).hostname));
   const link = (value: string | null) => {
@@ -371,6 +397,10 @@ function threadDocument(document: Element, main: Element, provider: string, stat
       if (article) return article;
     }
     const box = own(item, '.card');
+    // 미러가 카드를 빼먹은 이 글은 링크 페이지에서 읽은 카드로 채운다.
+    if (!box && kind === 'main' && linkCard) {
+      return `<a class="card" href="${escape(linkCard.href)}">${linkCard.image ? `<img src="${escape(linkCard.image)}" alt=""${lazy(kind)}>` : ''}<span><strong>${escape(linkCard.title)}</strong>${linkCard.description ? `<small>${escape(linkCard.description)}</small>` : ''}<em>${escape(linkCard.site)}</em></span></a>`;
+    }
     const href = link(box?.querySelector('.card-container')?.getAttribute('href') || null);
     if (!box || !href) return '';
     const image = link(box.querySelector('.card-image img')?.getAttribute('src') || null);

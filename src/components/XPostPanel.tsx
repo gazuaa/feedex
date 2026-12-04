@@ -28,17 +28,23 @@ function postTextOf(html: string): string {
   return match ? match[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim() : '';
 }
 
+const decodeText = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+
 /** 미러 서버가 긴 글을 일부만 잘라 보낸 경우, 인용 원문에 있던 전체 글로 본문을 복원한다. */
 function enhanceCopyHtml(html: string, quote?: XPost['quote']): string {
   if (!quote?.text) return html;
   const match = /<article\b[^>]*\bclass="[^"]*\bmain\b[^"]*"[^>]*>[\s\S]*?<div\b[^>]*\bclass="[^"]*\btext\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
   if (!match) return html;
   const currentText = match[1].replace(/<[^>]+>/g, '').trim();
-  if (quote.text.length <= currentText.length + 30) return html;
-  const paragraphs = quote.text.split(/\n{2,}/).filter(Boolean);
+  // 인용 글에 링크 카드의 제목·설명이 붙어 왔으면 그만큼 길어 보일 뿐 잘린 글이 아니다. 사본의 카드 글자는 빼고 견준다.
+  const card = /<a\b[^>]*\bclass="card"[^>]*>([\s\S]*?)<\/a>/i.exec(html.slice(match.index))?.[1] || '';
+  const cardTexts = [...card.matchAll(/<(strong|small)>([\s\S]*?)<\/\1>/gi)].map((item) => decodeText(item[2])).filter((text) => text.length > 10);
+  const ownText = cardTexts.reduce((text, part) => text.replace(part, ''), quote.text).trim();
+  if (ownText.length <= currentText.length + 30) return html;
+  const paragraphs = ownText.split(/\n{2,}/).filter(Boolean);
   const textHtml = paragraphs.length
     ? paragraphs.map((p) => `<p>${escape(p).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`).replace(/\n/g, '<br>')}</p>`).join('')
-    : escape(quote.text).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`).replace(/\n/g, '<br>');
+    : escape(ownText).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`).replace(/\n/g, '<br>');
   const replacement = match[0].replace(match[1], textHtml);
   return html.replace(match[0], replacement);
 }

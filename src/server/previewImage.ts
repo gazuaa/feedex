@@ -23,16 +23,35 @@ export function extractPreviewImage(html: string, pageUrl: string): string | nul
   return null;
 }
 
-/**
- * 페이지에서 직접 이미지를 찾는다. 페이지가 답했지만 이미지가 없거나(또는 사라졌으면)
- * null을, 닿지 못했으면 undefined를 돌려줘서 호출하는 쪽이 확정 답만 기억하게 한다.
- */
-export async function fetchPreviewImage(pageUrl: string): Promise<string | null | undefined> {
+/** 링크 카드에 쓰는 페이지 정보(og:title·og:description, 도메인, 대표 그림). */
+export interface LinkCard { href: string; title: string; description: string; site: string; image: string | null }
+
+// 큰따옴표 값 안의 작은따옴표(Zakura's)에서 끊기지 않게 따옴표 종류마다 따로 읽는다.
+const metaContent = (html: string, names: string[]) => {
+  const tags = html.match(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || [];
+  for (const name of names) {
+    for (const tag of tags) {
+      const attrs: Record<string, string> = {};
+      for (const attr of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[attr[1].toLowerCase()] = attr[2] ?? attr[3] ?? attr[4];
+      if ((attrs.property || attrs.name || '').toLowerCase() === name && attrs.content?.trim()) return attrs.content.trim();
+    }
+  }
+  return '';
+};
+const decodeEntities = (text: string) => text.replace(/&(#x[\da-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi, (all, key: string) => {
+  const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+  if (key[0] !== '#') return named[key.toLowerCase()] ?? all;
+  const code = key[1].toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}).replace(/\s+/g, ' ').trim();
+
+/** 페이지 앞부분(<head>까지)을 읽는다. 닿지 못했거나 보안 확인 화면이면 undefined, 없는 페이지면 null. */
+async function readHead(pageUrl: string, timeout = 6000): Promise<{ html: string; url: string } | null | undefined> {
   try {
     const res = await fetch(pageUrl, {
       redirect: 'follow',
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FeedExReader/1.0)' },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (!res.ok) {
       await res.body?.cancel();
@@ -52,8 +71,33 @@ export async function fetchPreviewImage(pageUrl: string): Promise<string | null 
       html += decoder.decode();
     } finally { await reader.cancel().catch(() => {}); }
     if (/<title[^>]*>\s*(?:Vercel Security Checkpoint|Just a moment|Access Denied|Verify you are human)/i.test(html)) return undefined;
-    return extractPreviewImage(html, res.url || pageUrl);
+    return { html, url: res.url || pageUrl };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 페이지에서 직접 이미지를 찾는다. 페이지가 답했지만 이미지가 없거나(또는 사라졌으면)
+ * null을, 닿지 못했으면 undefined를 돌려줘서 호출하는 쪽이 확정 답만 기억하게 한다.
+ */
+export async function fetchPreviewImage(pageUrl: string): Promise<string | null | undefined> {
+  const head = await readHead(pageUrl);
+  return head ? extractPreviewImage(head.html, head.url) : head;
+}
+
+/** 링크 카드 정보. 제목이 없거나 닿지 못하면 null. */
+export async function fetchLinkCard(pageUrl: string, timeout = 5000): Promise<LinkCard | null> {
+  const head = await readHead(pageUrl, timeout);
+  if (!head) return null;
+  const title = decodeEntities(metaContent(head.html, ['og:title', 'twitter:title']) || head.html.match(/<title[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || '');
+  if (!title) return null;
+  const image = extractPreviewImage(head.html, head.url);
+  return {
+    href: pageUrl, title: title.slice(0, 300),
+    description: decodeEntities(metaContent(head.html, ['og:description', 'twitter:description', 'description'])).slice(0, 500),
+    // X 카드처럼 사이트 이름 대신 도메인을 보여 준다.
+    site: new URL(head.url).hostname.replace(/^www\./, ''),
+    image: image && /^https:\/\//i.test(image) ? image : null,
+  };
 }
