@@ -1424,6 +1424,23 @@ app.get('/api/articles/:id/embeddable', async (c) => {
   return c.json(await checkEmbeddable(article.url, new URL(c.req.url).origin));
 });
 
+/**
+ * 앱 안에서 연 다른 X 글의 RSS 본문. 받아 둔 그 계정 피드에서 먼저 찾고, 없으면 그 계정의 공개 피드(짧게 캐시됨)에서 찾는다.
+ * 3초 안에 못 찾으면 없이 연다.
+ */
+async function linkedXPostFeedHtml(db: Env["DB"], url: string): Promise<string | null> {
+  const id = xStatusId(url), account = /^https:\/\/x\.com\/([a-z\d_]{1,15})\/status\//i.exec(url)?.[1];
+  if (!id || !account || account.toLowerCase() === 'i') return null;
+  const find = async () => {
+    const stored = await db.prepare(`SELECT a.content_html FROM feeds f JOIN articles a ON a.feed_id=f.id AND a.url IN (?,?)
+      WHERE f.xml_url=? AND a.content_html IS NOT NULL LIMIT 1`).bind(url, `https://x.com/${account.toLowerCase()}/status/${id}`, `https://x.com/${account.toLowerCase()}`).first<{ content_html: string }>();
+    if (stored) return stored.content_html;
+    const feed = await fetchAndParseFeed(`https://x.com/${account.toLowerCase()}`, db);
+    return feed.articles.find((item) => xStatusId(item.url, item.guid) === id)?.contentHtml || null;
+  };
+  return Promise.race([find().catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))]);
+}
+
 // 인용 글과 댓글은 구독을 추가하지 않고 현재 본문 영역에서 연다.
 app.get('/api/articles/:id/x-post', async (c) => {
   const url = c.req.query('url') || '';
@@ -1432,7 +1449,9 @@ app.get('/api/articles/:id/x-post', async (c) => {
     .bind(c.req.param('id'), c.get('user').id).first<{ url: string; content_html: string | null }>();
   if (!source || !xStatusUrl(source.url)) return c.json({ error: t('X 글을 찾을 수 없습니다.', "X post not found.") }, 404);
   c.header('Cache-Control', 'no-store');
-  try { return c.json(xThreadWithProof(c.env, await fetchXThread(url, source.content_html, c.env.DB))); }
+  // 보던 글이 아닌 글이면 그 글의 RSS 본문을 찾는다. 미러 글 페이지가 빠뜨리는 인용 글 본문·그림을 채우는 데 쓴다.
+  const feedHtml = xStatusId(source.url) === xStatusId(url) ? source.content_html : await linkedXPostFeedHtml(c.env.DB, url);
+  try { return c.json(xThreadWithProof(c.env, await fetchXThread(url, feedHtml, c.env.DB))); }
   catch { return c.json({ error: t('X 글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', "Could not load the X post. Try again in a moment.") }, 502); }
 });
 

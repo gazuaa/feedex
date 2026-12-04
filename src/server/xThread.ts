@@ -67,6 +67,31 @@ function feedQuoteText(feedHtml: string | null | undefined, statusUrl: string): 
   const match = /(?:https?:\/\/[^/]+)?\/([a-z\d_]{1,15})\/status\/(\d{1,20})/i.exec(href);
   const targetMatch = /(?:https?:\/\/[^/]+)?\/([a-z\d_]{1,15})\/status\/(\d{1,20})/i.exec(statusUrl);
   if (match && targetMatch && match[2] !== targetMatch[2]) return '';
+  return blockquoteText(quote);
+}
+
+/**
+ * RSS 본문의 인용 글 본문. 미러 글 페이지는 인용한 글이 X 아티클이면 인용 상자에 본문을 비워 두는데,
+ * RSS에는 아티클 앞부분이 들어 있다. 인용 주소가 다르면(다른 글을 인용) 빈 글을 돌려준다.
+ */
+export function feedQuotedPostText(feedHtml: string | null | undefined, quoteUrl: string | null): string {
+  if (!feedHtml) return '';
+  const cut = feedHtml.search(/<hr\b/i);
+  if (cut < 0) return '';
+  const { document } = parseHTML(`<!doctype html><html><body>${feedHtml.slice(cut)}</body></html>`);
+  const quote = document.querySelector('blockquote') as unknown as Element | null;
+  if (!quote) return '';
+  const id = (url: string | null | undefined) => /\/status\/(\d{1,20})/.exec(url || '')?.[1] || null;
+  const cited = id(quote.querySelector('cite a')?.getAttribute('href')), wanted = id(quoteUrl);
+  if (cited && wanted && cited !== wanted) return '';
+  // 작성자(b)·주소(cite)·그림은 빼고, 링크·강조 안의 글자와 빈 줄은 살린다.
+  [...quote.querySelectorAll('b, cite, footer, img')].forEach((node) => (node as unknown as HTMLElement).remove());
+  [...quote.querySelectorAll('br')].forEach((br) => (br as unknown as HTMLElement).replaceWith('\n'));
+  [...quote.querySelectorAll('p')].forEach((p) => (p as unknown as HTMLElement).append('\n\n'));
+  return (quote.textContent || '').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 5000);
+}
+
+function blockquoteText(quote: Element): string {
   const paragraphs = [...quote.querySelectorAll('p')].map((p) => {
     let t = '';
     for (const node of (p as unknown as Element).childNodes) {
@@ -163,7 +188,10 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
       // 미러의 'Replying to'는 계정만 가리킬 때도 있다. 앞 글 영역의 표시나 RSS의 답글 표기가 있어야 누락으로 본다.
       const expectsParent = /^R to @[a-z\d_]{1,15}:/i.test(feedTitle || '') || Boolean(before?.querySelector('.timeline-item:is(.unavailable, .earlier-replies)'));
       const parent: ParentState = before?.querySelector('.timeline-item .tweet-header') ? 'visible' : expectsParent ? 'missing' : 'unconfirmed';
-      const result = { html: threadDocument(page, main, provider, url, feedHtml, parent), url, thread: true as const };
+      // 이 글이 X 아티클이면 미러의 아티클 페이지에서 본문을 받아 카드 대신 펼친다. 못 받으면 카드로 둔다.
+      const articleCard = [...main.querySelectorAll('.article-card .card-container')].find((node) => !node.matches('.quote *'));
+      const articlePage = /\/i\/article\/(\d{1,20})/.exec(articleCard?.getAttribute('href') || '')?.[1] === id ? await fetchXArticlePage(provider, id) : null;
+      const result = { html: threadDocument(page, main, provider, url, feedHtml, parent, articlePage), url, thread: true as const };
       // 답글인데 원글이 없으면 그 미러가 대화를 불러오지 못한 것이다. 다른 미러를 한 번 더 보고, 그래도 없으면 원글 없이 보여 준다.
       pageMissed.delete(provider);
       if (parent !== 'missing') return result;
@@ -178,6 +206,20 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
   console.warn(`X 글 페이지 ${partial ? '원글 없이 받음' : '실패'}: ${username}/${id} — ${failures.join(', ') || '쓸 수 있는 미러 없음'}`);
   if (partial) return partial;
   throw new Error('X 글 페이지를 받지 못했습니다.');
+}
+
+/** 미러의 X 아티클 페이지(/i/article/글 번호). 글 페이지를 준 미러에 묻는다. 못 받으면 null. */
+async function fetchXArticlePage(provider: string, id: string): Promise<Element | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(`${provider}/i/article/${id}`, {
+      headers: { Accept: 'text/html', 'User-Agent': 'FeedExRSS/1.0' }, redirect: 'manual', credentials: 'omit', signal: controller.signal,
+    });
+    if (!response.ok) { await response.body?.cancel(); return null; }
+    const { document } = parseHTML(await readFeed(response, 3_000_000));
+    return (document.querySelector('.article-page .article-body') ? document.querySelector('.article-page') : null) as unknown as Element | null;
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 // 화면에 보인 사본을 번역에서 그대로 쓰되, 서버가 만들지 않은 HTML은 번역기에 보내지 않는다.
@@ -232,7 +274,7 @@ export function xThreadSummaryPosts(html: string) {
   } as const));
 }
 
-function threadDocument(document: Element, main: Element, provider: string, statusUrl: string, feedHtml: string | null | undefined, parent: ParentState): string {
+function threadDocument(document: Element, main: Element, provider: string, statusUrl: string, feedHtml: string | null | undefined, parent: ParentState, articlePage: Element | null = null): string {
   const hosts = new Set([new URL(provider).hostname]);
   const link = (value: string | null) => {
     if (!value) return null;
@@ -275,7 +317,39 @@ function threadDocument(document: Element, main: Element, provider: string, stat
     }
     return html ? `<div class="media">${html}</div>` : '';
   };
+  // X 아티클 본문: 표지, 제목, 문단·소제목·목록·인용·그림만 남긴다. 글쓴이와 숫자는 글 머리와 아래에 이미 있다.
+  const articleBody = (page: Element) => {
+    const photo = (image: Element | null | undefined) => {
+      const src = link(image?.getAttribute('src') || null), rawFull = link(image?.parentElement?.getAttribute('href') || null);
+      if (!src || !/^https:\/\/pbs\.twimg\.com\//i.test(src)) return '';
+      const full = rawFull && /^https:\/\/pbs\.twimg\.com\//i.test(rawFull) ? rawFull : src;
+      return `<a class="photo" href="${escape(full)}"><img src="${escape(src.replace(/([?&]name=)small\b/, '$1medium'))}" alt=""></a>`;
+    };
+    const body = page.querySelector('.article-body');
+    let html = '';
+    for (const node of [...(body?.querySelectorAll(':scope > *') || [])]) {
+      if (node.matches('.article-title, .article-author, .tweet-stats')) continue;
+      const tag = (node as unknown as { nodeName: string }).nodeName;
+      if (tag === 'P') { const text = rich(node); if (text.trim()) html += `<p>${text}</p>`; }
+      else if (/^H[1-6]$/.test(tag)) html += `<h3>${rich(node)}</h3>`;
+      else if (tag === 'UL' || tag === 'OL') html += `<${tag.toLowerCase()}>${[...node.querySelectorAll('li')].map((item) => `<li>${rich(item)}</li>`).join('')}</${tag.toLowerCase()}>`;
+      else if (tag === 'BLOCKQUOTE') html += `<blockquote>${rich(node)}</blockquote>`;
+      else if (tag === 'PRE') html += `<pre>${escape(node.textContent || '')}</pre>`;
+      else if (node.querySelector('img, video')) {
+        const images = [...node.querySelectorAll('img')].map(photo).join('');
+        if (images) html += `<div class="media">${images}</div>`;
+      } else { const text = rich(node); if (text.trim()) html += `<p>${text}</p>`; }
+    }
+    if (!html) return '';
+    const cover = photo(page.querySelector('.article-cover'));
+    const title = escape(page.querySelector('.article-title')?.textContent?.trim() || '');
+    return `<div class="x-article">${cover ? `<div class="media">${cover}</div>` : ''}${title ? `<h2>${title}</h2>` : ''}${html}</div>`;
+  };
   const card = (item: Element, kind: string) => {
+    if (kind === 'main' && articlePage && own(item, '.article-card')) {
+      const article = articleBody(articlePage);
+      if (article) return article;
+    }
     const box = own(item, '.card');
     const href = link(box?.querySelector('.card-container')?.getAttribute('href') || null);
     if (!box || !href) return '';
@@ -292,7 +366,11 @@ function threadDocument(document: Element, main: Element, provider: string, stat
     const avatar = link(box.querySelector('img.avatar')?.getAttribute('src') || null);
     const quoteMedia = (attachments ? media(box, href || statusUrl, kind, attachments) : '') || (kind === 'main' ? feedQuoteMedia(feedHtml) : '');
     const author = xThreadAuthorLink(user, `${avatar ? `<img class="mini" src="${escape(avatar)}" alt=""${lazy(kind)}>` : ''}<b>${name}</b> <span>${escape(user)}</span>`);
-    const text = rich(box.querySelector('.quote-text'), true) || t('인용 글 열기', 'Open quoted post');
+    // 인용한 글이 X 아티클이면 미러 글 페이지에 본문이 없다. 원글이면 RSS 본문의 인용 글로 채운다.
+    const fromFeed = kind === 'main' && !box.querySelector('.quote-text')?.textContent?.trim() ? feedQuotedPostText(feedHtml, href) : '';
+    const text = rich(box.querySelector('.quote-text'), true)
+      || (fromFeed ? fromFeed.split(/\n{2,}/).map((part) => escape(part).replace(/\n/g, '<br>')).join('<br><br>') : '')
+      || t('인용 글 열기', 'Open quoted post');
     // 원글처럼 인용 글에도 날짜를 둔다. 미러가 날짜를 주지 않으면 글 번호에서 읽는다.
     const dated = box.querySelector('.tweet-date a');
     const stamp = xStatusTime(href);

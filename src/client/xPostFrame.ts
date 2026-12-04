@@ -381,11 +381,13 @@ export function useXPostFrame(frame: RefObject<HTMLIFrameElement | null>, onOpen
         closePhoto = openPhotoViewer(photos.urls, Number(photos.index) || 0);
         return;
       }
-      // X 아티클은 X 앱이 받게 연다(모바일 웹은 아티클을 지원하지 않는다). 카드 링크의 번호는 글 번호라 그 글을 연다.
+      // X 아티클 카드의 번호는 글 번호다. 그 글을 앱 안 X 글 화면으로 연다(서버가 아티클 본문을 펼쳐 준다).
+      // 카드가 아닌 아티클 주소(x.com/계정/article/번호)는 X 앱이 받게 연다(모바일 웹은 아티클을 지원하지 않는다).
       const article = event.data?.sfeedXArticle;
       if (typeof article === 'string' && isXArticleUrl(article)) {
-        const target = (event.data?.card === true && xArticleCardTarget(article)) || article.replace(/^http:/i, 'https:');
-        openInApp(target, opensOriginalSeparately());
+        const post = event.data?.card === true ? xArticleCardTarget(article) : null;
+        if (post && open.current) open.current(post);
+        else openInApp(post || article.replace(/^http:/i, 'https:'), opensOriginalSeparately());
         return;
       }
       // 작성자·멘션 프로필은 X 글 화면처럼 앱이 그린 프로필 화면으로 연다(App → XProfilePanel).

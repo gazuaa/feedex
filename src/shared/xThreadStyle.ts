@@ -16,6 +16,7 @@ export const X_THREAD_STYLE = `
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#0f1419;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
 main{max-width:640px;margin:0 auto;padding:8px 16px 32px}a{color:#1d9bf0;text-decoration:none}a:hover{text-decoration:underline}
 .quote,.card,.photo{text-decoration:none!important}
+.x-article{margin-top:4px}.x-article h2{font-size:26px;line-height:1.25;margin:16px 0 12px}.x-article h3{font-size:20px;line-height:1.3;margin:22px 0 8px}.x-article p{margin:0 0 14px}.x-article ul,.x-article ol{margin:0 0 14px;padding-left:22px}.x-article li{margin:4px 0}.x-article blockquote{margin:0 0 14px;padding-left:12px;border-left:3px solid #cfd9de;color:#536471}.x-article pre{white-space:pre-wrap;font-size:14px;margin:0 0 14px}.x-article .media{margin:4px 0 14px}.x-article .media img{max-height:none;object-fit:contain}
 .post{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #eff3f4}.post.main{padding:16px 0}.post.main .text{font-size:19px;line-height:1.4}
 .thread .post+.post{border-top:0}.thread{border-bottom:1px solid #eff3f4}.thread .post{border-bottom:0}
 .avatar{width:40px;height:40px;border-radius:50%;flex:none;background:#eff3f4;object-fit:cover}.avatar-link{flex:none;align-self:flex-start}.avatar-link .avatar{display:block}.body{min-width:0;flex:1}

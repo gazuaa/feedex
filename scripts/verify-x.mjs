@@ -191,7 +191,13 @@ try {
     rssCalls.push({ url, options });
     assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'manual');
     assert.ok(!new Headers(options.headers).has('Authorization'));
+    // X 아티클 페이지(미러의 /i/article/글 번호).
+    if (url.pathname.startsWith('/i/article/')) return new Response(`<html><body><div class="article-page"><a href="/pic/orig/pbs.twimg.com%2Fmedia%2Fcover.jpg"><img class="article-cover" src="/pic/pbs.twimg.com%2Fmedia%2Fcover.jpg%3Fname%3Dsmall"></a>
+      <article class="article-body"><h1 class="article-title">Choose Your Fighter</h1><div class="article-author"><a class="fullname" href="/writer">Writer</a></div><div class="tweet-stats"><span class="tweet-stat">4</span></div>
+      <p><em>Preview</em> of the report with <a href="https://delphidigital.io/">a link</a> <script>alert(1)</script></p><h2 onclick="x()">Section</h2><ol><li>One</li><li>Two</li></ol>
+      <div class="article-media"><a href="/pic/orig/pbs.twimg.com%2Fmedia%2Fchart.jpg"><img src="/pic/pbs.twimg.com%2Fmedia%2Fchart.jpg%3Fname%3Dsmall%26format%3Dwebp"></a></div><blockquote>Quoted line</blockquote></article></div></body></html>`);
     if (url.pathname.includes('/status/')) {
+      if (pageMode === 'article') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote quote-big">[\s\S]*?<\/video><\/div><\/div>/, '').replace('<p class="tweet-published">', `<div class="article-card card large"><a class="card-container" href="/i/article/${url.pathname.split('/').pop()}"><div class="card-image"><img src="/pic/media%2Fcover.jpg"></div><h2 class="card-title">Choose Your Fighter</h2></a></div><p class="tweet-published">`));
       if (pageMode === 'challenge' && url.hostname === 'nitter.mie.foundation') return new Response("<html><head><title>Making sure you're not a bot!</title></head><body><script>work()</script></body></html>");
       if (pageMode === 'missing') return new Response('<html><body><div class="error-panel"><span>Tweet not found</span></div></body></html>');
       if (pageMode === 'down') return new Response('', { status: 503 });
@@ -200,6 +206,7 @@ try {
       if (pageMode === 'orphan' || pageMode === 'orphan-one') return new Response(replyPage(pageMode === 'orphan-one' && url.hostname === 'ruf.st'));
       if (pageMode === 'unavailable-parent') return new Response(replyPage(false).replace('<div id="m" class="main-tweet">', '<div class="before-tweet"><div class="timeline-item unavailable"><a class="unavailable-box" href="/parent/status/100">Unavailable</a></div></div><div id="m" class="main-tweet">'));
       if (pageMode === 'profile-mention') return new Response(replyPage(false).replace('href="/parent">@parent</a></div><div class="tweet-content media-body">', 'href="/Gemini">@Gemini</a></div><div class="tweet-content media-body"><a href="/Gemini">@Gemini</a> '));
+      if (pageMode === 'quote-article') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote-text">[\s\S]*?<\/div>/, ''));
       if (pageMode === 'quote-no-media') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote-media-container">[\s\S]*?<\/div>/, ''));
       if (pageMode === 'card-refresh') return new Response(statusPage(url.pathname.split('/')[1]).replace('<p class="tweet-published">', '<div class="card large"><a class="card-container" href="https://hark.com/"><div class="card-image-container"><div class="card-image"><img src="/pic/card_img%2F2117762426506768385%2FJUwJy2wG%3Fformat%3Djpg%26name%3D800x419"></div></div></a></div><p class="tweet-published">'));
       return new Response(statusPage(url.pathname.split('/')[1]));
@@ -431,6 +438,27 @@ try {
     pageMode = 'quote-no-media';
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
+    // 인용한 글이 X 아티클이면 미러 글 페이지의 인용 상자에 본문이 없다. "인용 글 열기" 대신 RSS 본문의 인용 글을 보여 준다.
+    pageMode = 'quote-article';
+    const articleFeed = '<p>main</p><hr/><blockquote><b>Quoted (@quoted)</b><p>This is a preview of the Year Ahead.<br/><br/>Are quantum fears <i>overrated</i>?</p><footer>— <cite><a href="https://x.com/quoted/status/1999">https://x.com/quoted/status/1999</a></cite></footer></blockquote>';
+    const articleQuote = parseHTML((await fetchXThread('https://x.com/sama/status/2111130577789493707', articleFeed)).html).document.querySelector('.post.main .quote .text');
+    assert.equal(articleQuote?.innerHTML, 'This is a preview of the Year Ahead.<br><br>Are quantum fears overrated?');
+    const otherQuote = parseHTML((await fetchXThread('https://x.com/sama/status/2111130577789493708', articleFeed.replace('quoted/status/1999', 'someone/status/42'))).html).document.querySelector('.post.main .quote .text');
+    assert.equal(otherQuote?.textContent, '인용 글 열기', '다른 글을 인용한 RSS 본문은 쓰지 않는다.');
+    // 이 글이 X 아티클이면 카드 대신 미러 아티클 페이지의 본문을 펼친다(앱 안에서 아티클을 읽는다).
+    pageMode = 'article';
+    const articleDoc = parseHTML((await fetchXThread('https://x.com/writer/status/2111130577789493709')).html).document;
+    const xArticle = articleDoc.querySelector('.post.main .x-article');
+    assert.ok(xArticle, 'X 아티클 본문을 펼친다.');
+    assert.equal(articleDoc.querySelector('.post.main .card'), null, '펼쳤으면 카드는 두지 않는다.');
+    assert.equal(xArticle.querySelector('h2')?.textContent, 'Choose Your Fighter');
+    assert.equal(xArticle.querySelector('h3')?.textContent, 'Section');
+    assert.deepEqual([...xArticle.querySelectorAll('ol li')].map((item) => item.textContent), ['One', 'Two']);
+    assert.equal(xArticle.querySelector('p a')?.getAttribute('href'), 'https://delphidigital.io/');
+    assert.equal(xArticle.querySelector('blockquote')?.textContent, 'Quoted line');
+    assert.deepEqual([...xArticle.querySelectorAll('.photo img')].map((image) => image.getAttribute('src')), ['https://pbs.twimg.com/media/cover.jpg?name=medium', 'https://pbs.twimg.com/media/chart.jpg?name=medium&format=webp']);
+    assert.doesNotMatch(xArticle.outerHTML, /script|onclick|Writer|tweet-stat/, '스크립트·이벤트 속성·글쓴이 칸·숫자는 넣지 않는다.');
+    pageMode = 'quote-no-media';
     const { fullXPhotoUrl } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
     // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 그린 프로필 화면으로 연다).
     {
