@@ -586,9 +586,18 @@ try {
   assert.deepEqual(['2026-11-03T11:59:30Z', '2026-11-03T11:15:00Z', '2026-11-03T02:00:00Z', '2026-10-02T12:00:00Z', '2025-12-31T12:00:00Z'].map((value) => xTime(value, now)), ['방금', '45분', '10시간', '10월 2일', '2025년 12월 31일']);
   const React = (await import('react')).default;
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { XTimeline } = await vite.ssrLoadModule('/src/components/XTimeline.tsx');
+  const { XTimeline, XPostRow } = await vite.ssrLoadModule('/src/components/XTimeline.tsx');
   const previous = globalThis.DOMParser; globalThis.DOMParser = DOMParser;
   try {
+    // 읽음 기록이 없는 프로필 목록 줄은 is_read여도 읽은 글처럼 흐리게 그리지 않는다.
+    {
+      const { parseXPost } = await vite.ssrLoadModule('/src/client/xTimeline.ts');
+      const profileArticle = { ...base, id: 'p1', title: 'gm', url: 'https://x.com/NousResearch/status/3', content_html: '<p>gm</p>', is_read: true };
+      const row = (tracksRead) => renderToStaticMarkup(React.createElement(XPostRow, { article: profileArticle, post: parseXPost(profileArticle), avatarOf: () => undefined, selected: false, blocked: false, onSelectArticle() {}, isDark: false, tracksRead }));
+      assert.match(row(true), /text-slate-500"[^>]*>gm/);
+      assert.match(row(false), /text-slate-900"[^>]*>gm/);
+      assert.doesNotMatch(row(false), /data-article-read/);
+    }
     const html = renderToStaticMarkup(React.createElement(XTimeline, { articles: [{ ...base, id: 'r1', title: 'RT by @NASA: x', feed_title: 'NASA (@NASA)', url: 'https://x.com/NASAAdmin/status/1', content_html: '<p>&lt;script&gt;alert(1)&lt;/script&gt; hello</p>' }], selectedArticleId: null, onSelectArticle() {}, isDark: true, listRef: { current: null } }));
     for (const text of ['feedex-list-items feedex-x-timeline', 'data-article-id="r1"', 'NASA 님이 재게시함', '@NASAAdmin', '&lt;script&gt;alert(1)&lt;/script&gt; hello']) assert.ok(html.includes(text), text);
     assert.doesNotMatch(html, /<script|<button\b|aria-label="X에서 열기"/);

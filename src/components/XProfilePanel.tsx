@@ -122,7 +122,7 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
           : !response ? <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400"><Loader2 className="h-5 w-5 animate-spin" />{t('X 공개 게시물을 불러오는 중입니다…', 'Loading public X posts…')}</p>
           : !articles.length ? <p className="px-4 py-6 text-sm text-slate-500">{t('공개 게시물이 없어요.', 'No public posts.')}</p>
           : <div className="feedex-x-timeline">
-            {articles.map((article) => <XPostRow key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={false} blocked={false} onSelectArticle={open} onOpenXPost={open} isDark={isDark} />)}
+            {articles.map((article) => <XPostRow key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={false} blocked={false} tracksRead={false} onSelectArticle={open} onOpenXPost={open} isDark={isDark} />)}
           </div>}
       </div>
     </div>

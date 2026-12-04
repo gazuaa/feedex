@@ -40,7 +40,7 @@ export function XTimeline({ articles, selectedArticleId, onSelectArticle, onOpen
 // timeline은 X 폴더의 줄이다. 여러 피드가 섞인 목록에서는 그 목록의 모양에 맞춘다.
 // row는 매거진 목록의 구분선 줄, card는 카드 격자의 상자, plain은 제목 목록의 줄이다(구분선은 목록이 그린다).
 export type XRowVariant = 'timeline' | 'row' | 'card' | 'plain';
-export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, publishedAt = article.published_at, tabIndex = 0, variant = 'timeline' }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; publishedAt?: string; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant } & Pick<Props, 'onSelectArticle' | 'onOpenXPost' | 'onUpdateArticleFields' | 'isDark'>) {
+export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectArticle, onOpenXPost, onUpdateArticleFields, isDark, publishedAt = article.published_at, tabIndex = 0, variant = 'timeline', tracksRead = true }: { article: ArticleItem; post: XPost; avatarOf: (handle: string) => string | undefined; publishedAt?: string; selected: boolean; blocked: boolean; tabIndex?: number; variant?: XRowVariant; tracksRead?: boolean } & Pick<Props, 'onSelectArticle' | 'onOpenXPost' | 'onUpdateArticleFields' | 'isDark'>) {
   const [brokenCard, setBrokenCard] = useState<string | null>(null);
   // 여러 계정의 재게시를 하나로 묶은 행은 재게시한 사람을 모두 보여 준다.
   const repostedBy = article.reposters?.length ? article.reposters.join(', ') : post.repostedBy;
@@ -65,7 +65,9 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
   // 줄 모양은 바탕을 깔지 않는다. 목록 칸의 바탕을 그대로 쓰고 다른 글 줄과 같은 색으로 반응한다.
   const frame = variant === 'timeline' || variant === 'row' ? `border-b ${line}` : variant === 'plain' ? '' : `rounded-2xl border ${line} ${isDark ? 'bg-slate-900/55' : 'bg-white'}`;
   const hover = variant === 'row' ? isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-slate-50' : isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.02]';
-  const strong = article.is_read
+  // 읽음 기록이 없는 곳(구독하지 않은 X 프로필의 글 목록)은 읽은 글처럼 흐리게 그리지 않는다.
+  const read = tracksRead && article.is_read;
+  const strong = read
     ? isDark ? 'text-slate-400' : 'text-slate-500'
     : isDark ? 'text-slate-100' : 'text-slate-900';
   const stop = (event: React.MouseEvent) => event.stopPropagation();
@@ -74,7 +76,7 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
   const quoteTime = quote && quote.href !== article.url ? xStatusTime(quote.href) : null;
   return <article
     data-article-id={article.id}
-    data-article-read={article.is_read}
+    data-article-read={tracksRead ? article.is_read : undefined}
     data-article-selected={selected}
     aria-current={selected ? 'true' : undefined}
     role="button"
@@ -96,7 +98,7 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
         <span className={`truncate font-bold ${strong}`}>{post.name}</span>
         <span className="truncate text-slate-500">@{post.handle}</span>
         <span className="shrink-0 text-slate-500">· {xTime(publishedAt)}</span>
-        {!article.is_read && <span role="img" aria-label={t('안 읽음', 'Unread')} className="ml-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />}
+        {tracksRead && !article.is_read && <span role="img" aria-label={t('안 읽음', 'Unread')} className="ml-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />}
       </div>
       {post.replyTo && <p className="text-[15px] leading-5 text-slate-500">{t('', 'Replying to ')}<span className="text-sky-500">@{post.replyTo}</span>{t(' 님에게 보내는 답글', '')}</p>}
       {post.text && <p className={`feedex-x-text mt-0.5 whitespace-pre-wrap break-words leading-snug line-clamp-[14] ${strong}`}>{post.text}</p>}
