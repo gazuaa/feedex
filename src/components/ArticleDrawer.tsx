@@ -36,6 +36,7 @@ import { useStatusBarTap } from '../client/statusBarTap';
 import { sanitizeReaderMarkup } from '../client/articleMarkup';
 import { isCurrentSummary } from '../shared/aiSummary';
 import { ArticleShareMenu } from './ArticleShareMenu';
+import { SHARE_ARTICLE_EVENT } from '../client/frameKeys';
 import { dropArticleChrome, titleKey } from '../shared/articleChrome';
 import { bindWebPager } from '../client/webPager';
 import { leavesForOriginal, mobileOriginalArticle, opensOriginalSeparately } from '../client/originalWindow';
@@ -396,6 +397,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     if (isMobile && !inNativeApp() && window.matchMedia('(pointer: coarse)').matches) setMobileMenu('share');
     else setShareDialogOpen(true);
   };
+  const openShareRef = useRef(openShare); openShareRef.current = openShare;
+  useEffect(() => {
+    const share = () => openShareRef.current();
+    window.addEventListener(SHARE_ARTICLE_EVENT, share);
+    return () => window.removeEventListener(SHARE_ARTICLE_EVENT, share);
+  }, []);
   const topRef = useRef<HTMLDivElement>(null), bodyRef = useRef<HTMLDivElement>(null), copyRef = useRef<HTMLIFrameElement>(null);
   // 데스크톱 위쪽 도구 막대는 폭에 맞춰 단계적으로 줄어든다. 0: 글자까지 모두, 1: 아이콘만, 2: 덜 쓰는 버튼은 더보기 메뉴로, 3: 간격까지 줄인다.
   // 정해진 폭 기준 대신 실제로 한 줄에 들어가는 첫 단계를 재서 고른다(글꼴·화면 배율마다 필요한 폭이 달라서).
@@ -1068,7 +1075,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               <Link2 className="w-4 h-4" />
             </button>
 
-            <button type="button" aria-label={t('글 공유', 'Share article')} title={t('글 공유', 'Share article')} aria-expanded={shareDialogOpen} aria-haspopup="dialog" onClick={openShare}
+            <button type="button" aria-label={t('글 공유', 'Share article')} title={t('글 공유 (단축키: ⇧S)', 'Share article (shortcut: ⇧S)')} aria-expanded={shareDialogOpen} aria-haspopup="dialog" onClick={openShare}
               className={`feedex-reader-icon ${isDark ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
               <Share2 className="w-4 h-4" />
             </button>

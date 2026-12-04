@@ -63,6 +63,7 @@ import { setShareMenuOwner } from './client/shareMenu';
 import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
 import { isXProfileFeed, xProfile } from './shared/xFeed';
+import { listenFrameKeys, SHARE_ARTICLE_EVENT } from './client/frameKeys';
 import { X_PROFILE_EVENT, type XProfileRequest, type XQuoteHint } from './client/xPostFrame';
 import { xFolderIds, parseXPost } from './client/xTimeline';
 import { rememberXAvatars } from './client/xAvatars';
@@ -1678,7 +1679,10 @@ export const App: React.FC = () => {
     setNotice(await copyText(url) ? t('링크를 복사했어요.', "Link copied.") : t('링크를 복사하지 못했어요. 원문을 열어 주소를 복사해 주세요.', "Could not copy the link. Open the original to copy its address."));
   }, []);
 
-  // 전체 키보드 단축키 (↑/↓/M/S/R/A/Q/W/C/O/ESC)
+  // 글 사본(sandbox 프레임) 안에서 누른 단축키도 아래 처리로 받는다.
+  useEffect(() => listenFrameKeys(), []);
+
+  // 전체 키보드 단축키 (↑/↓/M/S/⇧S/R/A/Q/W/C/O/ESC)
   useEffect(() => {
     if (!user || markReadTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1730,6 +1734,10 @@ export const App: React.FC = () => {
       } else if (key === 'm' && selectedArticle) {
         e.preventDefault();
         handleToggleRead(selectedArticle);
+      } else if (key === 's' && e.shiftKey && selectedArticle) {
+        // ⇧S: 글 공유 창 열기
+        e.preventDefault();
+        window.dispatchEvent(new Event(SHARE_ARTICLE_EVENT));
       } else if (key === 's' && selectedArticle) {
         e.preventDefault();
         handleToggleSaved(selectedArticle);
@@ -2057,6 +2065,9 @@ export const App: React.FC = () => {
               </span>
               <span>
                 <strong className="text-slate-400">C</strong>{t("링크 복사", "Copy link")}
+              </span>
+              <span>
+                <strong className="text-slate-400">⇧S</strong>{t("글 공유", "Share article")}
               </span>
               <span>
                 <strong className="text-slate-400">O</strong>{t("원문 열기", "Open original")}

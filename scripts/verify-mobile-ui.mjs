@@ -56,6 +56,40 @@ try {
     const appWin = { opened: [], timers: [], location: { href: '' }, open(url) { appWin.opened.push(url); }, setTimeout(fn) { appWin.timers.push(fn); } };
     openInApp('https://x.com/i/article/1', true, appWin); assert.equal(appWin.opened.length, 0); appWin.timers[0](); assert.equal(appWin.location.href, 'https://x.com/i/article/1');
     openInApp('https://x.com/i/article/1', false, appWin); assert.equal(appWin.opened[0], 'https://x.com/i/article/1');
+    // 글 사본(sandbox 프레임) 안에서 누른 앱 단축키는 앱으로 넘긴다. 스크롤·복사 같은 다른 키는 사본에 둔다.
+    {
+      const { FRAME_KEY_SCRIPT, listenFrameKeys } = await vite.ssrLoadModule('/src/client/frameKeys.ts');
+      const frameWindow = () => {
+        const sent = []; const handlers = [];
+        const win = { addEventListener: (type, fn) => type === 'keydown' && handlers.push(fn) };
+        const run = () => new Function('window', 'addEventListener', 'parent', FRAME_KEY_SCRIPT)(win, win.addEventListener, { postMessage: (data) => sent.push(data.sfeedKey) });
+        run(); run();
+        const press = (key, code, extra = {}) => { let prevented = false; const before = sent.length; const target = { closest: (sel) => extra.input && sel.includes('input') ? {} : null }; for (const fn of handlers) fn({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, target, preventDefault() { prevented = true; }, ...extra }); return { count: sent.length - before, key: sent.at(-1), prevented }; };
+        return press;
+      };
+      const press = frameWindow();
+      assert.equal(press('m', 'KeyM').count, 1, '사본이 두 번 들어가도 한 번만 넘긴다.');
+      assert.equal(press('ㅡ', 'KeyM').count, 1, '한글 자판에서도 키 자리로 넘긴다.');
+      const share = press('S', 'KeyS', { shiftKey: true }); assert.equal(share.count, 1); assert.equal(share.key.shiftKey, true);
+      assert.equal(press('M', 'KeyM', { shiftKey: true }).count, 0);
+      assert.equal(press('ArrowDown', 'ArrowDown').prevented, true);
+      assert.equal(press('1', 'Digit1', { metaKey: true }).count, 1);
+      for (const [key, code, extra] of [[' ', 'Space', {}], ['PageDown', 'PageDown', {}], ['c', 'KeyC', { metaKey: true }], ['x', 'KeyX', {}], ['m', 'KeyM', { input: true }]]) {
+        const result = press(key, code, extra); assert.equal(result.count, 0, `${code} stays in the copy`); assert.equal(result.prevented, false);
+      }
+      // 부모: 앱이 만든 srcdoc 프레임에서 온 것만 window keydown으로 다시 보낸다.
+      const hadKeyboardEvent = 'KeyboardEvent' in globalThis; const SavedKeyboardEvent = globalThis.KeyboardEvent;
+      globalThis.KeyboardEvent = class { constructor(type, init) { Object.assign(this, init, { type }); } };
+      const copy = {}; const site = {}; const dispatched = []; let listen;
+      const win = { document: { querySelectorAll: (sel) => sel === 'iframe[srcdoc]' ? [{ contentWindow: copy }] : [] }, addEventListener: (type, fn) => { listen = fn; }, removeEventListener() {}, dispatchEvent: (event) => dispatched.push(event) };
+      listenFrameKeys(win);
+      listen({ source: copy, data: { sfeedKey: { key: 'S', code: 'KeyS', shiftKey: true } } });
+      listen({ source: site, data: { sfeedKey: { key: 'a', code: 'KeyA' } } });
+      listen({ source: copy, data: { sfeedKey: { key: 1 } } });
+      if (hadKeyboardEvent) globalThis.KeyboardEvent = SavedKeyboardEvent; else delete globalThis.KeyboardEvent;
+      assert.equal(dispatched.length, 1, '사이트를 그대로 띄운 프레임의 단축키 메시지는 받지 않는다.');
+      assert.deepEqual([dispatched[0].type, dispatched[0].key, dispatched[0].code, dispatched[0].shiftKey, dispatched[0].metaKey], ['keydown', 'S', 'KeyS', true, false]);
+    }
     // 공유 메뉴 편집: 저장한 순서대로, 저장한 적 없는 항목은 원래 순서로 뒤에. 새 AI 항목은 처음엔 숨긴다.
     const { orderShareItems, readShareMenu, saveShareMenu } = await vite.ssrLoadModule('/src/client/shareMenu.ts');
     const shareItems = ['copy-link', 'slap', 'x', 'grok', 'chatgpt'].map((id) => ({ id }));
