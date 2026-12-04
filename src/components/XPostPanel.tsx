@@ -4,6 +4,7 @@ import { apiRequest, type ArticleItem } from '../client/api';
 import { readContent, writeContent } from '../client/deviceContent';
 import { AiSummaryCard, WebPager } from './ArticleDrawer';
 import { framedCopy, useMobileViewport } from '../client/mobile';
+import { pushReaderLayer, type ReaderLayer } from '../client/navigation';
 import { xThreadPreview } from '../client/xThreadPreview';
 import { useCopyTheme } from '../client/copyTheme';
 import { useXPostFrame, useXReadingCarry } from '../client/xPostFrame';
@@ -53,7 +54,21 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
   const summaryRequest = useRef<AbortController | null>(null);
   const activeSummary = summary?.copy === activeCopy ? summary : null;
   const isMobile = useMobileViewport();
-  const back = () => trail.length > 1 ? setTrail((items) => items.slice(0, -1)) : onBack();
+  // 휴대폰에서는 이 화면과 그 안에서 넘어간 글마다 기록을 한 칸씩 쌓는다(pushReaderLayer). 그래야 iOS 가장자리 밀기가
+  // 목록이 아니라 바로 전 글로 돌아간다. 닫기는 기록 이동이 하고, 기록을 쓰지 않는 컴퓨터에서는 직접 닫는다.
+  const layers = useRef<ReaderLayer[]>([]);
+  const closePanel = useRef(onBack); closePanel.current = onBack;
+  const trailRef = useRef(trail); trailRef.current = trail;
+  useEffect(() => {
+    const layer = pushReaderLayer(() => closePanel.current());
+    layers.current = layer ? [layer] : [];
+    return () => { for (const item of layers.current) item.release(); layers.current = []; };
+  }, []);
+  const back = () => {
+    const top = layers.current.at(-1);
+    if (top && layers.current.length === trail.length) { top.back(); return; }
+    if (trail.length > 1) setTrail((items) => items.slice(0, -1)); else onBack();
+  };
   const open = useCallback((next: string, hint?: { text: string; name?: string; handle?: string }) => {
     const match = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com)|[^/]+)\/([a-z\d_]{1,15})\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(next);
     if (match) {
@@ -61,7 +76,17 @@ export function XPostPanel({ accountId, source, target, onBack, isDark }: { acco
       if (hint?.text && !showTranslation) {
         setHints((m) => new Map(m).set(normalized, { name: hint.name || '', handle: hint.handle || '', text: hint.text, href: normalized, media: [] }));
       }
-      setTrail((items) => items.at(-1) === normalized ? items : [...items, normalized]);
+      if (trailRef.current.at(-1) === normalized) return;
+      trailRef.current = [...trailRef.current, normalized];
+      setTrail(trailRef.current);
+      if (layers.current.length) {
+        const holder: { layer?: ReaderLayer } = {};
+        holder.layer = pushReaderLayer(() => {
+          layers.current = layers.current.filter((item) => item !== holder.layer);
+          setTrail((items) => items.length > 1 ? items.slice(0, -1) : items);
+        }) ?? undefined;
+        if (holder.layer) layers.current = [...layers.current, holder.layer];
+      }
     }
   }, [showTranslation]);
   useCopyTheme(frame, isDark);

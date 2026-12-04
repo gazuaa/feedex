@@ -97,6 +97,49 @@ try {
     show({ ...feed, feedId: 'other' }); assert.equal(tabEntries.length, steps + 1, 'opening another feed is still a back step');
     assert.deepEqual({ location, scroll, entries: entries.length, index, deferred: deferredBack }, before);
   }
+  {
+    // 리더 안에서 연 화면(X 글, 그 안의 다음 글, X 프로필)은 기록을 한 칸씩 쌓아 뒤로 가기가 바로 전 화면으로 간다.
+    const layerEntries = [null]; let layerIndex = 0, shown = library, nav;
+    const layerHistory = {
+      get length() { return layerEntries.length; }, get state() { return layerEntries[layerIndex]; },
+      replaceState(state) { layerEntries[layerIndex] = structuredClone(state); },
+      pushState(state) { layerEntries.splice(layerIndex + 1); layerEntries.push(structuredClone(state)); layerIndex++; },
+      go(delta) { layerIndex += delta; nav.pop(this.state); },
+    };
+    nav = new MobileNavigation(layerHistory, 'owner', library, (next) => { shown = next; });
+    const show = (next) => { shown = next; nav.record(next, 0); };
+    show(list); show(a);
+    const open = [];
+    const xPost = nav.pushLayer(() => open.push('closed x post'));
+    const nextPost = nav.pushLayer(() => open.push('closed next post'));
+    assert.equal(layerIndex, 4); assert.deepEqual(layerHistory.state.sfeedNavigation.location, a, '쌓은 칸은 같은 글을 가리킨다');
+    // iOS 가장자리 밀기(브라우저 뒤로 가기)는 바로 전 글로 간다.
+    layerHistory.go(-1); nav.record(shown);
+    assert.deepEqual(open, ['closed next post']); assert.deepEqual(shown, a, '목록으로 가지 않는다');
+    // 같은 밀기로 화면도 뒤로 가려 하면(앱의 밀기와 iOS 밀기가 함께 움직임) 또 가지 않는다.
+    xPost.back(); assert.equal(layerIndex, 3); assert.deepEqual(open, ['closed next post']);
+    nextPost.back(); assert.equal(layerIndex, 3, '이미 닫힌 화면의 뒤로 가기는 아무것도 하지 않는다');
+    const realNow = performance.now; performance.now = () => realNow.call(performance) + 5000;
+    try {
+      // 단추로 뒤로 가도 기록으로 간다. 다음 뒤로 가기는 그때 목록으로 간다.
+      xPost.back(); nav.record(shown);
+      assert.deepEqual(open, ['closed next post', 'closed x post']); assert.equal(layerIndex, 2); assert.deepEqual(shown, a);
+      nav.back(); nav.record(shown); assert.deepEqual(shown, list);
+      // 화면이 기록 이동 없이 사라지면(다른 글을 고름) 남은 칸은 뒤로 갈 때 건너뛴다.
+      show(a); const profile = nav.pushLayer(() => open.push('closed profile'));
+      profile.release(); show(b);
+      layerHistory.go(-1); nav.record(shown);
+      assert.deepEqual(shown, a); assert.equal(layerHistory.state.sfeedNavigation.layer ?? 0, 0, '닫힌 화면의 칸에 머물지 않는다');
+      assert.equal(open.length, 2);
+      // 열린 화면이 있으면 앱의 밀기(back)도 그 화면부터 닫는다. 리더를 닫으면 쌓인 칸을 건너뛰고 목록으로 간다.
+      const again = nav.pushLayer(() => open.push('closed again'));
+      nav.back(); nav.record(shown); assert.deepEqual(open.at(-1), 'closed again'); assert.deepEqual(shown, a);
+      nav.pushLayer(() => open.push('never'));
+      show(list); assert.deepEqual(shown, list); assert.equal(layerHistory.state.sfeedNavigation.layer ?? 0, 0);
+      assert.ok(!open.includes('never'));
+      again.release();
+    } finally { performance.now = realNow; }
+  }
   // 다시 불러와도 본문을 저장하지 않고 ID만으로 지금 보던 리더를 되살릴 수 있다.
   navigation = new MobileNavigation(history, 'owner', library, restore);
   assert.equal(location.articleId, 'read-article'); assert.equal(scroll, 300, 'an ordinary reload keeps the list place behind the article');

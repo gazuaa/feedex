@@ -9,6 +9,9 @@ import { opensOriginalSeparately } from '../client/originalWindow';
 import { X_PROFILE_EVENT } from '../client/xPostFrame';
 import { XPostRow } from './XTimeline';
 import { XPostPanel } from './XPostPanel';
+import { WebPager } from './ArticleDrawer';
+import { pushReaderLayer, type ReaderLayer } from '../client/navigation';
+import { useMobileViewport } from '../client/mobile';
 import { locale, t } from '../shared/i18n';
 
 export interface XProfileTarget { articleId: string; url: string }
@@ -66,6 +69,15 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
   const [response, setResponse] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const [openPost, setOpenPost] = useState<string | null>(null);
+  // 휴대폰에서는 프로필 화면을 기록 한 칸으로 쌓아 뒤로 밀기가 원래 글로 돌아오게 한다(XPostPanel과 같다).
+  const isMobile = useMobileViewport();
+  const layer = useRef<ReaderLayer | null>(null);
+  const closePanel = useRef(onBack); closePanel.current = onBack;
+  useEffect(() => {
+    layer.current = pushReaderLayer(() => closePanel.current());
+    return () => { layer.current?.release(); layer.current = null; };
+  }, []);
+  const back = () => { if (layer.current) layer.current.back(); else onBack(); };
   // 미러 두 곳이 모두 잠깐 막히면 서버가 풀리는 때(초)를 알려 준다. 그때 저절로 다시 불러온다.
   const [waitSeconds, setWaitSeconds] = useState(0);
   const autoTries = useRef(0);
@@ -114,12 +126,12 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
   const open = (article: ArticleItem, url = article.url) => setOpenPost(url);
   return <section aria-label={t(`@${handle} X 프로필`, `@${handle} on X`)} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
     <header className={`feedex-linked-post-header flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
-      <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={onBack}><ChevronLeft size={21} /><span>{t('원래 글', 'Back')}</span></button>
+      <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={back}><ChevronLeft size={21} /><span>{t('원래 글', 'Back')}</span></button>
       <span className="min-w-0 flex-1 truncate text-sm text-slate-500">@{handle}</span>
       <button type="button" aria-label={t('X 프로필 새로고침', 'Reload X profile')} className="p-3" onClick={reload}><RefreshCw size={19} /></button>
       <button type="button" aria-label={t('X에서 열기', 'Open on X')} title={t('X에서 열기', 'Open on X')} className="p-3" onClick={openOnX}><ExternalLink size={19} /></button>
     </header>
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <WebPager enabled={isMobile} onBack={back}><div className="flex-1 min-h-0 overflow-y-auto">
       <div className={`mx-auto w-full max-w-[600px] min-h-full sm:border-x ${line}`}>
         {/* 프로필 머리: 배경 사진 위에 프로필 사진을 걸치고, 이름·소개·위치·웹사이트·가입일·숫자를 X 프로필 순서로 둔다. */}
         <div className={`border-b ${line}`}>
@@ -153,6 +165,6 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
             {articles.map((article) => <XPostRow key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={false} blocked={false} tracksRead={false} onSelectArticle={open} onOpenXPost={open} isDark={isDark} />)}
           </div>}
       </div>
-    </div>
+    </div></WebPager>
   </section>;
 }

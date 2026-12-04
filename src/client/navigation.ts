@@ -22,7 +22,17 @@ interface Entry {
   list: number | null;
   library: number | null;
   scroll: number;
+  /**
+   * 리더 안에서 연 화면(X 글 화면·그 안의 다음 글·X 프로필)의 깊이. 같은 글 위에 한 칸씩 쌓아,
+   * iOS 가장자리 밀기와 브라우저 뒤로 가기가 목록이 아니라 바로 전 화면으로 돌아가게 한다. 없으면 0.
+   */
+  layer?: number;
 }
+interface Layer { depth: number; close: () => void }
+/** 쌓은 화면 한 칸. back()은 기록으로 그 화면을 닫고, release()는 기록 이동 없이 사라질 때 부른다. */
+export interface ReaderLayer { back: () => void; release: () => void }
+// 화면이 직접 뒤로 가려 할 때, 방금 기록 이동(iOS의 뒤로 가기 밀기)이 이미 같은 화면을 닫았으면 또 가지 않는 시간.
+const LAYER_ECHO_MS = 900;
 interface ReaderReturn {
   fallback: Entry;
   listIndex: number;
@@ -30,6 +40,7 @@ interface ReaderReturn {
   timer?: ReturnType<typeof setTimeout>;
 }
 const key = 'sfeedNavigation';
+const now = () => globalThis.performance?.now?.() ?? Date.now();
 const normal = (location: MobileLocation): MobileLocation => ({ ...location, saved: location.saved === true });
 const equal = (a: MobileLocation, b: MobileLocation) => JSON.stringify(normal(a)) === JSON.stringify(normal(b));
 const sameList = (a: MobileLocation, b: MobileLocation) => a.scope === b.scope && a.folderId === b.folderId && a.feedId === b.feedId && a.unread === b.unread && Boolean(a.saved) === Boolean(b.saved) && a.search === b.search;
@@ -52,6 +63,9 @@ export class MobileNavigation {
   private readerReturn: ReaderReturn | null = null;
   /** 이번 방문에서 도달한 가장 뒤쪽 기록 번호. 이보다 앞이면 앞으로 갈 수 있다. */
   private furthest = 0;
+  /** 지금 열려 있는 리더 안 화면들. 기록의 layer 깊이와 짝을 이룬다. */
+  private layers: Layer[] = [];
+  private layerPoppedAt = -Infinity;
   constructor(private history: Pick<History, 'length' | 'state' | 'pushState' | 'replaceState' | 'go'>, private account: string, initial: MobileLocation, private restore: (location: MobileLocation, scroll: number) => void, startAtTop = false) {
     this.observed = initial;
     const saved = this.read(history.state);
@@ -64,6 +78,7 @@ export class MobileNavigation {
   private read(state: unknown): Entry | null {
     const entry = (state as Record<string, Entry> | null)?.[key];
     if (entry?.version !== 1 || entry.account !== this.account || !Number.isInteger(entry.index) || entry.index < 0) return null;
+    if (entry.layer !== undefined && (!Number.isInteger(entry.layer) || entry.layer < 0)) return null;
     const loc = entry.location;
     if (!loc || !['all', 'today', 'saved', 'folder', 'feed'].includes(loc.scope) || typeof loc.search !== 'string' || typeof loc.unread !== 'boolean' || typeof loc.library !== 'boolean' || ![loc.folderId, loc.feedId, loc.articleId].every((id) => id === null || typeof id === 'string')) return null;
     return entry;
@@ -85,6 +100,18 @@ export class MobileNavigation {
   }
   pop(state: unknown) {
     let entry = this.read(state);
+    // 같은 글 위에 쌓인 화면 한 칸을 뒤로 갔다. 글과 목록은 그대로 두고 그 위의 화면만 닫는다.
+    if (entry && !this.readerReturn && (this.current.layer ?? 0) > (entry.layer ?? 0) && entry.index < this.current.index && equal(entry.location, this.current.location)) {
+      const depth = entry.layer ?? 0;
+      const closing = this.layers.filter((layer) => layer.depth > depth).reverse();
+      this.layers = this.layers.filter((layer) => layer.depth <= depth);
+      this.current = entry;
+      if (closing.length) this.layerPoppedAt = now();
+      for (const layer of closing) layer.close();
+      this.skipClosedLayers();
+      return;
+    }
+    const goingBack = Boolean(entry && entry.index < this.current.index);
     if (this.readerReturn) {
       const pending = this.readerReturn;
       if (entry && entry.index > pending.listIndex) {
@@ -103,8 +130,10 @@ export class MobileNavigation {
       entry = { ...entry, location: { ...entry.location, search: this.observed.search } };
       this.write(entry, false);
     }
-    if (entry) this.apply(entry);
-    else {
+    if (entry) {
+      this.apply(entry);
+      if (goingBack) this.skipClosedLayers();
+    } else {
       // 이전 로그인의 기록 항목으로 그 계정의 글을 다시 열면 안 된다.
       const safe = { ...this.current, index: 0, location: root(this.current.location), list: null, library: null, scroll: 0 };
       this.write(safe, false);
@@ -112,10 +141,40 @@ export class MobileNavigation {
     }
   }
   canGoBack() { return this.current.index > 0 && !this.restoring && !this.readerReturn; }
+  /**
+   * 리더 안에서 연 화면 하나를 기록 한 칸으로 쌓는다. 화면의 뒤로 가기 단추와 밀기는 돌려준 back()으로
+   * 기록을 한 칸 되돌리고, 실제로 닫는 일은 기록 이동(pop)에서 close()가 한다. release()는 화면이 기록 이동 없이
+   * 사라질 때(다른 글을 고름 등) 부른다. 그때 남은 기록 칸은 뒤로 갈 때 건너뛴다.
+   */
+  pushLayer(close: () => void): ReaderLayer {
+    const depth = (this.current.layer ?? 0) + 1;
+    this.write({ ...this.current, index: this.current.index + 1, layer: depth }, true);
+    const layer: Layer = { depth, close };
+    this.layers.push(layer);
+    return {
+      back: () => {
+        if (!this.layers.includes(layer)) return;
+        // iOS가 같은 밀기로 이미 한 칸 뒤로 갔으면 여기서 또 가지 않는다. 두 번 가면 전 화면을 지나 목록까지 간다.
+        if (now() - this.layerPoppedAt < LAYER_ECHO_MS) return;
+        const steps = (this.current.layer ?? 0) - depth + 1;
+        if (steps > 0) this.history.go(-steps);
+      },
+      release: () => { this.layers = this.layers.filter((item) => item !== layer); },
+    };
+  }
+  /** 닫힌 화면의 기록 칸에 머물러 있으면 살아 있는 화면이나 글 기록까지 조용히 더 돌아간다. */
+  private skipClosedLayers() {
+    const live = this.layers.reduce((deepest, layer) => Math.max(deepest, layer.depth), 0);
+    const stale = (this.current.layer ?? 0) - live;
+    if (stale > 0 && this.current.index >= stale) this.history.go(-stale);
+  }
   /** 목록에서 뒤로 가면 보관함으로 가는지, 목록의 이전 상태로 가는지. */
   backTarget(): 'library' | 'other' { return this.current.library !== null && this.current.library === this.current.index - 1 ? 'library' : 'other'; }
   back() {
     if (!this.canGoBack()) return;
+    // 리더 안 화면이 열려 있으면 그 화면부터 닫는다.
+    const top = this.layers.at(-1);
+    if (top && top.depth === (this.current.layer ?? 0)) { this.history.go(-1); return; }
     if (this.current.location.articleId && this.current.list !== null && this.current.list < this.current.index) {
       this.history.go(this.current.list - this.current.index);
       return;
@@ -162,7 +221,7 @@ export class MobileNavigation {
     if (!previous.location.articleId && !previous.location.library) this.write({ ...previous, scroll }, false);
     if (previous.location.articleId && !location.articleId && !location.library && sameList(previous.location, location) && previous.list !== null) {
       // 리더가 닫힌 뒤에만 이동한다. 원문 프레임이 살아 있으면 앱 대신 프레임의 방문 기록만 되돌아갈 수 있다.
-      this.readerReturn = { fallback: { ...previous, location, list: previous.index }, listIndex: previous.list, attempts: 0 };
+      this.readerReturn = { fallback: { ...previous, location, list: previous.index, layer: 0 }, listIndex: previous.list, attempts: 0 };
       this.continueReaderReturn(previous.list - previous.index);
       return;
     }
@@ -186,6 +245,16 @@ export class MobileNavigation {
   }
 }
 
+let activeNavigation: MobileNavigation | null = null;
+
+/**
+ * 리더 안에서 여는 화면(X 글 화면·X 프로필)을 휴대폰 기록에 한 칸으로 쌓는다. 휴대폰이 아니면(기록을 쓰지 않으면)
+ * null을 돌려주고, 화면은 뒤로 가기를 직접 처리한다.
+ */
+export function pushReaderLayer(close: () => void) {
+  return activeNavigation?.pushLayer(close) ?? null;
+}
+
 export function useMobileNavigation(account: string | null, location: MobileLocation, restore: (location: MobileLocation, scroll: number) => void, getScroll: () => number, startAtTop = false) {
   const latest = useRef({ location, restore, getScroll, startAtTop });
   latest.current = { location, restore, getScroll, startAtTop };
@@ -194,10 +263,11 @@ export function useMobileNavigation(account: string | null, location: MobileLoca
     if (!account) return;
     const navigation = new MobileNavigation(window.history, account, latest.current.location, (loc, scroll) => latest.current.restore(loc, scroll), latest.current.startAtTop);
     controller.current = navigation;
+    activeNavigation = navigation;
     const pop = (event: PopStateEvent) => navigation.pop(event.state);
     window.addEventListener('popstate', pop);
     const unbindSwipe = bindSwipeBack(document, navigation);
-    return () => { navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; };
+    return () => { navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; if (activeNavigation === navigation) activeNavigation = null; };
   }, [account]);
   useLayoutEffect(() => { controller.current?.record(location, latest.current.getScroll()); });
 }
