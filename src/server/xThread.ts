@@ -283,7 +283,8 @@ export function xThreadSummaryPosts(html: string) {
   // 본 대화의 글만 고른다. 댓글은 별도 section 안에 있고 여기에는 포함되지 않는다.
   return [...document.querySelectorAll('main > article.post:is(.before, .main, .after)')].map(post => ({
     kind: post.classList.contains('main') ? 'selected' : post.classList.contains('before') ? 'before' : 'after',
-    body: post.querySelector('.body > .text')?.innerHTML || '',
+    // X 아티클 글은 글 칸이 비고 본문이 펼친 아티클(.x-article)에 있다. 함께 요약한다.
+    body: (post.querySelector('.body > .text')?.innerHTML || '') + (post.querySelector('.body > .x-article')?.innerHTML || ''),
     quote: post.querySelector('.quote-post .text')?.innerHTML || '',
     author: post.querySelector('.body > .who span')?.textContent?.trim() || '',
     quoteAuthor: post.querySelector('.quote .who span')?.textContent?.trim() || '',
@@ -343,6 +344,8 @@ function threadDocument(document: Element, main: Element, provider: string, stat
       return `<a class="photo" href="${escape(full)}"><img src="${escape(src.replace(/([?&]name=)small\b/, '$1medium'))}" alt=""></a>`;
     };
     const body = page.querySelector('.article-body');
+    // 스크립트·스타일의 글자는 본문이 아니다.
+    for (const node of [...(body?.querySelectorAll('script, style, noscript, template') || [])]) (node as unknown as HTMLElement).remove();
     let html = '';
     for (const node of [...(body?.querySelectorAll(':scope > *') || [])]) {
       if (node.matches('.article-title, .article-author, .tweet-stats')) continue;

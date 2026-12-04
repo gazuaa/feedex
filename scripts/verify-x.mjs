@@ -459,7 +459,13 @@ try {
     pageMode = 'quote-article';
     // 이 글이 X 아티클이면 카드 대신 미러 아티클 페이지의 본문을 펼친다(앱 안에서 아티클을 읽는다).
     pageMode = 'article';
-    const articleDoc = parseHTML((await fetchXThread('https://x.com/writer/status/2111130577789493709')).html).document;
+    const articleCopy = await fetchXThread('https://x.com/writer/status/2111130577789493709');
+    const articleDoc = parseHTML(articleCopy.html).document;
+    // 요약은 펼친 아티클 본문도 읽는다(글 칸이 비어 "요약할 X 대화를 가져오지 못했어요"가 났다).
+    const { xThreadSummaryPosts } = await vite.ssrLoadModule('/src/server/xThread.ts');
+    const { summaryText } = await vite.ssrLoadModule('/src/server/aiSummarizer.ts');
+    const summaryBody = summaryText(xThreadSummaryPosts(articleCopy.html).find((item) => item.kind === 'selected').body);
+    assert.match(summaryBody, /\nChoose Your Fighter\nPreview of the report with a link\nSection\nOne\nTwo\nQuoted line$/);
     const xArticle = articleDoc.querySelector('.post.main .x-article');
     assert.ok(xArticle, 'X 아티클 본문을 펼친다.');
     assert.equal(articleDoc.querySelector('.post.main .card'), null, '펼쳤으면 카드는 두지 않는다.');
