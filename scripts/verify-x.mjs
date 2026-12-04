@@ -260,6 +260,14 @@ try {
   assert.equal(preview.articles.length, 1);
   assert.equal(preview.articles[0].publishedAt, '2026-11-02T10:00:00.000Z');
   assert.equal(rssCalls.length, 1);
+  // X 글 화면에서 누른 프로필: 그 계정 최근 글을 본문과 함께 돌려주고, 아무것도 구독하지 않는다.
+  const profile = await (await request('/api/x-profile', { url: 'https://x.com/NASA' })).json();
+  assert.equal(profile.feed.htmlUrl, 'https://x.com/nasa');
+  assert.equal(profile.articles[0].url, 'https://x.com/nasa/status/2000000000000000001');
+  assert.equal(typeof profile.articles[0].contentHtml, 'string');
+  assert.equal(rssCalls.length, 1, '프로필 화면은 미리보기와 같은 공개 피드 캐시를 쓴다.');
+  assert.equal((await request('/api/x-profile', { url: 'https://example.com/NASA' })).status, 400);
+  for (const table of ['feeds', 'articles', 'subscriptions']) assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n, 0, '프로필을 보기만 해서는 구독하지 않는다.');
   const selectedItem = { title: 'NASA (@NASA)', xmlUrl: 'https://twitter.com/NASA', htmlUrl: 'https://x.com/NASA', folderName: 'X' };
   assert.equal((await (await request('/api/opml/import', { item: selectedItem })).json()).status, 'imported');
   assert.equal((await (await request('/api/opml/import', { item: selectedItem })).json()).status, 'existing');
@@ -393,7 +401,7 @@ try {
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
     const { fullXPhotoUrl } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
-    // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 X 앱으로 넘긴다).
+    // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 그린 프로필 화면으로 연다).
     {
       const { xFrameTools } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
       const { X_THREAD_MARK: mark } = await vite.ssrLoadModule('/src/shared/xThreadStyle.ts');
