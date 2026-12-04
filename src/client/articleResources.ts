@@ -7,6 +7,7 @@ import { publicDeviceArticle } from '../shared/publicWebPage';
 import { isXStatusUrl } from '../shared/xFeed';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
 import { hasBrokenCopySvg } from '../shared/copySvg';
+import { hasBrokenSrcset } from '../shared/srcset';
 import { loadPublicWebCopy, PublicWebCopyError } from './publicWebCopy';
 
 type ReaderResult = { fullContentHtml: string; publishedAt?: string };
@@ -64,10 +65,12 @@ export class ArticleResources {
     const stored = await readContent(this.account, `web:${article.id}`);
     // 예전 X 글 사본은 댓글 자리만 회색으로 남은 x.com 화면이거나, 인용 글 상자가 깨진 사본이다. 지금 방식의 사본을 새로 받게 한다.
     // 깨진 SVG나 대리 경로(/page-asset/) 없이 http 그림·스타일이 남은 사본도 다시 받는다.
+    // 주소 안 쉼표가 끊긴 srcset이 남은 사본(Substack 그림이 깨진 사본)도 다시 받는다.
     if (!stored || !('html' in stored.data)
       || (isXStatusUrl(article.url) && (!stored.data.thread || stored.data.partial || !stored.data.html.includes(X_THREAD_MARK)
         || (/<html\s+lang="(ko|en)"/i.exec(stored.data.html)?.[1] ?? 'ko') !== lang()))
       || hasBrokenCopySvg(stored.data.html)
+      || hasBrokenSrcset(stored.data.html)
       || /<(?:link|img)\b[^>]+(?:href|src)=["']http:\/\//i.test(stored.data.html)
       || (/^http:\/\//i.test(article.url) && stored.data.html.includes('<base ') && !stored.data.html.includes('data-sfeed-copy="2"'))) {
       this.preparedCopies.delete(article.id);

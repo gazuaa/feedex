@@ -35,3 +35,15 @@ export function parseSrcset(value: string): SrcsetCandidate[] {
 }
 
 export const formatSrcset = (candidates: SrcsetCandidate[]) => candidates.map(({ url, descriptor }) => descriptor ? `${url} ${descriptor}` : url).join(', ');
+
+/**
+ * 예전 서버가 주소 안의 쉼표 뒤에 공백을 끼워 망가뜨린 srcset이 남은 사본인지 본다.
+ * 그렇게 끊긴 조각(`w_424` 같은 것)은 `/`가 없는 후보가 된다. 정상 주소는 `/`나 `.`가 들어 있다.
+ */
+export function hasBrokenSrcset(html: string): boolean {
+  for (const match of html.matchAll(/\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const value = (match[1] ?? match[2] ?? '').replace(/&amp;/g, '&');
+    if (parseSrcset(value).some(({ url }) => !/[/.]/.test(url) && !url.startsWith('data:'))) return true;
+  }
+  return false;
+}
