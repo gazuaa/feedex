@@ -3,10 +3,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Repeat2 } from 'lucide-react';
 import { apiRequest, type ArticleItem, type ArticlePublication } from '../client/api';
 import { parseXPost, xTime, type XMedia, type XPost } from '../client/xTimeline';
-import { useXAvatars } from '../client/xAvatars';
+import { useXAvatars, xAvatarFailed } from '../client/xAvatars';
 import { t } from '../shared/i18n';
 import { deferRows } from '../client/mobileScrollRecovery';
-import { isXStatusUrl, xStatusId } from '../shared/xFeed';
+import { isXStatusUrl, xStatusId, xStatusTime } from '../shared/xFeed';
 
 // 만료된 X 카드 이미지(pbs.twimg.com/card_img/...)는 글마다 한 번만 미러에서 새 주소를 받아온다.
 const refreshedCards = new Set<string>();
@@ -69,6 +69,8 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
     : isDark ? 'text-slate-100' : 'text-slate-900';
   const stop = (event: React.MouseEvent) => event.stopPropagation();
   const quote = post.quote;
+  // 미러 RSS의 인용 글에는 날짜가 없어 글 번호에서 읽는다. 인용 주소를 못 찾아 이 글 주소로 대신했으면 비운다.
+  const quoteTime = quote && quote.href !== article.url ? xStatusTime(quote.href) : null;
   return <article
     data-article-id={article.id}
     data-article-read={article.is_read}
@@ -84,7 +86,7 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
   >
     <div className="flex w-10 shrink-0 flex-col items-end gap-1">
       {repostedBy && <Repeat2 aria-hidden="true" className="h-4 w-4 text-slate-500" />}
-      <Avatar post={post.avatar ? post : { ...post, avatar: avatarOf(post.handle) || null }} isDark={isDark} />
+      <Avatar post={post} isDark={isDark} />
     </div>
     <div className="min-w-0 flex-1">
       {repostedBy && <p className="-mt-0.5 mb-0.5 text-[13px] font-semibold text-slate-500">{t(`${repostedBy} 님이 재게시함`, `${repostedBy} reposted`)}</p>}
@@ -111,7 +113,7 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
       </a>}
       {/* 목록에서 인용 글을 누르면 먼저 이 글을 연다(사용자 요청). 인용한 글은 열린 글 안에서 누르면 보인다. */}
       {quote && <div className={`mt-3 block w-full rounded-2xl border px-3 py-2.5 text-left ${line}`}>
-        <span className="flex min-w-0 items-center gap-1 text-[15px]"><Avatar post={{ name: quote.name, handle: quote.handle, avatar: avatarOf(quote.handle) || null }} isDark={isDark} size="mini" /><span className={`truncate font-bold ${strong}`}>{quote.name}</span>{quote.handle && <span className="truncate text-slate-500">@{quote.handle}</span>}</span>
+        <span className="flex min-w-0 items-center gap-1 text-[15px]"><Avatar post={{ name: quote.name, handle: quote.handle, avatar: avatarOf(quote.handle) || null }} isDark={isDark} size="mini" /><span className={`truncate font-bold ${strong}`}>{quote.name}</span>{quote.handle && <span className="truncate text-slate-500">@{quote.handle}</span>}{quoteTime && <span className="shrink-0 text-slate-500">· {xTime(quoteTime)}</span>}</span>
         {/* block을 함께 주면 줄 수 제한(line-clamp)의 표시 방식을 덮어 긴 인용 글이 다 펼쳐진다. */}
         {quote.text && <span className={`mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-5 line-clamp-6 ${strong}`}>{quote.text}</span>}
         <MediaGrid media={quote.media || []} line={line} compact onImageError={refreshExpiredImage} />
@@ -121,10 +123,14 @@ export function XPostRow({ article, post, avatarOf, selected, blocked, onSelectA
 }
 
 // mini는 인용 글 이름 옆의 작은 사진이다.
+// 사진을 못 받으면(계정이 사진을 바꿔 예전 주소가 404) 기기가 아는 다른 주소를 쓰고, 서버에 새 주소를 묻는다.
+// 새 주소가 오면 다시 그린다. 그동안은 첫 글자를 보여 준다.
 function Avatar({ post, isDark, size = 'full' }: { post: Pick<XPost, 'name' | 'handle' | 'avatar'>; isDark: boolean; size?: 'full' | 'mini' }) {
-  const [broken, setBroken] = useState<string | null>(null);
+  const [broken, setBroken] = useState<string[]>([]);
+  const avatarOf = useXAvatars([]);
   const box = size === 'mini' ? 'h-5 w-5 shrink-0 text-[11px]' : 'h-10 w-10 text-base';
-  if (post.avatar && broken !== post.avatar) return <img src={post.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(post.avatar)} className={`${box} rounded-full object-cover`} />;
+  const src = [post.avatar, avatarOf(post.handle)].find((url): url is string => Boolean(url) && !broken.includes(url!));
+  if (src) return <img key={src} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { setBroken((list) => [...list, src]); xAvatarFailed(post.handle, src); }} className={`${box} rounded-full object-cover`} />;
   const label = (post.name || post.handle || 'X').trim() || 'X';
   return <span aria-hidden="true" className={`flex ${box} items-center justify-center rounded-full font-bold ${isDark ? 'bg-slate-700 text-slate-100' : 'bg-slate-200 text-slate-700'}`}>{label.slice(0, 1).toUpperCase()}</span>;
 }

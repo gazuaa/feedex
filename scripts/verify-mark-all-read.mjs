@@ -12,7 +12,11 @@ try {
   const { ReaderCache, articlePageKey } = await vite.ssrLoadModule('/src/client/readerCache.ts');
   const { ReaderSync } = await vite.ssrLoadModule('/src/client/readerSync.ts');
   const { collectMarkAllReadIds, shouldRefreshAfterMarkAllRead } = await vite.ssrLoadModule('/src/client/markAllRead.ts');
-  const { xStatusId } = await vite.ssrLoadModule('/src/shared/xFeed.ts');
+  const { xStatusId, xStatusTime } = await vite.ssrLoadModule('/src/shared/xFeed.ts');
+  // 글 번호에서 작성 시각을 읽는다(목록 인용 상자의 날짜). 옛 짧은 번호는 읽지 않는다.
+  assert.equal(xStatusTime('https://x.com/Jamie1Coutts/status/2128785720492147009'), '2026-12-04T09:37:21.348Z');
+  assert.equal(xStatusTime('https://x.com/quoted/status/1999'), null);
+  assert.equal(xStatusTime(null), null);
   const { groupReposts, repostKey } = await vite.ssrLoadModule('/src/client/repostGroups.ts');
 
   // 1. xStatusId / repostKey 검증

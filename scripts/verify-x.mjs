@@ -128,7 +128,7 @@ try {
     <div id="m" class="main-tweet"><div class="timeline-item"><div class="tweet-body"><div><div class="tweet-header"><a class="tweet-avatar" href="/${user}"><img class="avatar round" src="/pic/profile_images%2F1%2Fme_bigger.jpg"></a><div class="tweet-name-row"><div class="fullname-and-username"><a class="fullname" href="/${user}">Main &lt;b&gt;Name</a><a class="username" href="/${user}">@${user}</a></div><span class="tweet-date"><a href="/${user}/status/2000000000000000001#m" title="Nov 2, 2026 · 6:42 PM UTC">1h</a></span></div></div></div>
       <div class="tweet-content media-body">Main text &lt;script&gt;x&lt;/script&gt;<br><a href="/search?q=%23tag">#tag</a> <a href="javascript:alert(1)">bad</a> <a href="https://example.test/a" onclick="x()">site</a></div>
       <div class="attachments"><div class="gallery-row"><div class="attachment image"><a class="still-image" href="/pic/orig/media%2Fphoto.jpg"><img src="/pic/media%2Fphoto.jpg%3Fname%3Dsmall" onerror="x()"></a></div></div></div>
-      <div class="quote quote-big"><a class="quote-link" href="/quoted/status/1999#m"></a><div class="tweet-name-row"><div class="fullname-and-username"><img class="avatar round mini" src="/pic/profile_images%2Fq%2Fquoted_mini.jpg"><a class="fullname" href="/quoted">Quoted</a><a class="username" href="/quoted">@quoted</a></div></div><div class="quote-text">Quoted text <a href="/HSBC">@HSBC</a>’s rest of quote</div><div class="quote-media-container"><video poster="/pic/amplify_video_thumb%2F99%2Fimg%2Fquote.jpg" data-url="/video/SIGNED/https%3A%2F%2Fvideo.twimg.com%2Famplify_video%2F99%2Fpl%2Fmovie.m3u8%3Ftag%3D1"></video></div></div>
+      <div class="quote quote-big"><a class="quote-link" href="/quoted/status/1999#m"></a><div class="tweet-name-row"><div class="fullname-and-username"><img class="avatar round mini" src="/pic/profile_images%2Fq%2Fquoted_mini.jpg"><a class="fullname" href="/quoted">Quoted</a><a class="username" href="/quoted">@quoted</a></div><span class="tweet-date"><a href="/quoted/status/1999#m" title="Nov 1, 2026 · 9:00 AM UTC">Nov 1</a></span></div><div class="quote-text">Quoted text <a href="/HSBC">@HSBC</a>’s rest of quote</div><div class="quote-media-container"><video poster="/pic/amplify_video_thumb%2F99%2Fimg%2Fquote.jpg" data-url="/video/SIGNED/https%3A%2F%2Fvideo.twimg.com%2Famplify_video%2F99%2Fpl%2Fmovie.m3u8%3Ftag%3D1"></video></div></div>
       <p class="tweet-published">Nov 2, 2026 · 6:42 PM UTC</p><div class="tweet-stats"><span class="tweet-stat"><div class="icon-container"><span class="icon-comment"></span> 2</div></span><span class="tweet-stat"><div class="icon-container"><span class="icon-heart"></span> 1,099</div></span></div></div></div></div></div>
     <div id="r" class="replies"><div class="reply thread thread-line"><div class="timeline-item"><div class="tweet-body"><div><div class="tweet-header"><a class="tweet-avatar" href="/fan"><img class="avatar round" src="/pic/abs.twimg.com%2Fsticky%2Fdefault.png"></a><div class="tweet-name-row"><div class="fullname-and-username"><a class="fullname" href="/fan">Fan</a><a class="username" href="/fan">@fan</a></div><span class="tweet-date"><a href="/fan/status/2000000000000000002#m" title="t">5m</a></span></div></div></div><div class="replying-to">Replying to <a href="/${user}">@${user}</a></div><div class="tweet-content media-body">First reply</div><div class="attachments media-gif"><div class="attachment"><video class="gif" poster="/pic/tweet_video_thumb%2Fgif.jpg"><source src="/pic/video.twimg.com%2Ftweet_video%2Fgif.mp4" type="video/mp4"></video></div></div></div></div>
       <div class="timeline-item"><div class="tweet-body"><div><div class="tweet-header"><div class="tweet-name-row"><div class="fullname-and-username"><a class="fullname" href="/other">Other</a><a class="username" href="/other">@other</a></div><span class="tweet-date"><a href="/other/status/2000000000000000003#m">4m</a></span></div></div></div><div class="tweet-content media-body">Nested reply</div></div></div></div>
@@ -148,6 +148,17 @@ try {
     const next = ids.length ? `cursor-${ids.at(-1) - 1}` : cursor;
     return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><title>History / @history</title><link>${url.origin}/history</link>${items}</channel></rss>`, { headers: { 'Min-Id': next || 'cursor-0' } });
   };
+  const profileCalls = [];
+  const profilePage = (user) => `<html><body><div class="profile-banner"><a href="/pic/profile_banners%2F1%2F1500x500"><img src="/pic/profile_banners%2F1%2F1500x500"></a></div>
+    <div class="profile-card"><a class="profile-card-avatar" href="/pic/profile_images%2F1%2Fme.jpg"><img src="/pic/profile_images%2F1%2Fme_400x400.jpg"></a>
+    <div class="profile-card-tabs-name"><a class="profile-card-fullname" href="/${user}">NASA<div class="verified-icon"></div></a><a class="profile-card-username" href="/${user}">@${user}</a></div>
+    <div class="profile-card-extra"><div class="profile-bio"><p>Exploring the universe.<br>Follow @NASA_Astronauts https://nasa.gov</p></div>
+    <div class="profile-location"><span class="icon-location"></span><span>Pale Blue Dot</span></div>
+    <div class="profile-website"><span class="icon-link"></span><a href="https://www.nasa.gov/">nasa.gov</a></div>
+    <div class="profile-joindate"><span class="icon-calendar"></span><span title="4:21 AM - 8 Dec 2007">Joined December 2007</span></div></div>
+    <div class="profile-card-extra-links"><ul class="profile-statlist"><li class="posts"><span class="profile-stat-header">Tweets</span><span class="profile-stat-num">72,301</span></li>
+    <li class="following"><span class="profile-stat-header">Following</span><span class="profile-stat-num">176</span></li><li class="followers"><span class="profile-stat-header">Followers</span><span class="profile-stat-num">89,123,456</span></li>
+    <li class="likes"><span class="profile-stat-header">Likes</span><span class="profile-stat-num">16,000</span></li></ul></div></div></body></html>`;
   globalThis.fetch = async (input, options = {}) => {
     const url = new URL(input);
     if (url.hostname === 'api.x.com') {
@@ -171,6 +182,12 @@ try {
       return Response.json({ data: [{ id: '1', username: 'NASA', name: 'NASA', protected: false, profile_image_url: 'https://pbs.twimg.com/a.jpg' }, { id: '2', username: 'private', name: 'Private', protected: true }], meta: { next_token: '0123456789abcdef' } });
     }
     assert.ok(['nitter.mie.foundation', 'ruf.st'].includes(url.hostname));
+    // 계정 페이지(프로필 칸). 공개 피드와 따로 센다.
+    if (/^\/[a-z\d_]{1,15}$/i.test(url.pathname)) {
+      profileCalls.push(url.href);
+      assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'manual');
+      return new Response(profilePage(url.pathname.slice(1)));
+    }
     rssCalls.push({ url, options });
     assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'manual');
     assert.ok(!new Headers(options.headers).has('Authorization'));
@@ -260,6 +277,25 @@ try {
   assert.equal(preview.articles.length, 1);
   assert.equal(preview.articles[0].publishedAt, '2026-11-02T10:00:00.000Z');
   assert.equal(rssCalls.length, 1);
+  // X 글 화면에서 누른 프로필: 그 계정 최근 글을 본문과 함께 돌려주고, 아무것도 구독하지 않는다.
+  const profile = await (await request('/api/x-profile', { url: 'https://x.com/NASA' })).json();
+  assert.equal(profile.feed.htmlUrl, 'https://x.com/nasa');
+  assert.equal(profile.articles[0].url, 'https://x.com/nasa/status/2000000000000000001');
+  assert.equal(typeof profile.articles[0].contentHtml, 'string');
+  assert.equal(rssCalls.length, 1, '프로필 화면은 미리보기와 같은 공개 피드 캐시를 쓴다.');
+  // 프로필 머리: 미러 계정 페이지의 배경·사진·소개·위치·웹사이트·가입일·숫자를 X 주소로 바꿔 돌려준다.
+  assert.deepEqual(profile.profile, {
+    name: 'NASA', username: 'nasa', verified: true,
+    avatar: 'https://pbs.twimg.com/profile_images/1/me_400x400.jpg', banner: 'https://pbs.twimg.com/profile_banners/1/1500x500',
+    bio: 'Exploring the universe.\nFollow @NASA_Astronauts https://nasa.gov', location: 'Pale Blue Dot',
+    website: { href: 'https://www.nasa.gov/', label: 'nasa.gov' }, joinedAt: '2007-12-08T00:00:00.000Z',
+    stats: { posts: 72301, following: 176, followers: 89123456, likes: 16000 },
+  });
+  assert.equal(profileCalls.length, 1);
+  await request('/api/x-profile', { url: 'https://x.com/nasa' });
+  assert.equal(profileCalls.length, 1, '프로필 칸은 잠시 기억해 미러를 다시 부르지 않는다.');
+  assert.equal((await request('/api/x-profile', { url: 'https://example.com/NASA' })).status, 400);
+  for (const table of ['feeds', 'articles', 'subscriptions']) assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n, 0, '프로필을 보기만 해서는 구독하지 않는다.');
   const selectedItem = { title: 'NASA (@NASA)', xmlUrl: 'https://twitter.com/NASA', htmlUrl: 'https://x.com/NASA', folderName: 'X' };
   assert.equal((await (await request('/api/opml/import', { item: selectedItem })).json()).status, 'imported');
   assert.equal((await (await request('/api/opml/import', { item: selectedItem })).json()).status, 'existing');
@@ -368,6 +404,9 @@ try {
   await assert.rejects(fetchXThread('https://x.com/nasa'), /X 글 주소/);
   // 인용한 글의 글쓴이 사진도 넣는다.
   assert.equal(thread.querySelector('.quote .who a img.mini')?.getAttribute('src'), 'https://pbs.twimg.com/profile_images/q/quoted_mini.jpg');
+  // 인용 글에도 날짜를 둔다(사용자 요청).
+  assert.equal(thread.querySelector('.quote .who time')?.textContent, 'Nov 1');
+  assert.equal(thread.querySelector('.quote .who time')?.getAttribute('title'), 'Nov 1, 2026 · 9:00 AM UTC');
   // 답글인데 미러가 원글을 못 불러오면 다른 미러를 보고, 그래도 없으면 안내를 단 사본을 저장하지 말라고 알린다.
   const parentNow = Date.now; Date.now = () => parentNow() + 2 * 3600_000;
   try {
@@ -393,7 +432,7 @@ try {
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
     const { fullXPhotoUrl } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
-    // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 X 앱으로 넘긴다).
+    // 작성자·멘션 프로필을 누르면 프레임이 직접 열지 않고 앱에 알린다(앱이 그린 프로필 화면으로 연다).
     {
       const { xFrameTools } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
       const { X_THREAD_MARK: mark } = await vite.ssrLoadModule('/src/shared/xThreadStyle.ts');
@@ -615,6 +654,11 @@ try {
       assert.equal(rssCalls.length - before, 1, '받아 둔 피드에 있는 계정은 미러를 부르지 않는다.');
       const many = await resolveXAvatars(db, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
       assert.deepEqual([Object.keys(many.avatars).length, many.more], [4, true], '한 번에 네 계정까지만 미러로 찾고 나머지는 다시 묻게 한다.');
+      // 계정이 사진을 바꿔 기기에서 예전 주소의 그림을 못 받으면, 피드 표를 건너뛰고 미러에서 새 주소를 받아 피드 아이콘도 바꾼다.
+      const stale = rssCalls.length;
+      assert.deepEqual(await resolveXAvatars(db, ['knownface'], ['KnownFace', 'other']), { avatars: { knownface: 'https://pbs.twimg.com/profile_images/123/avatar.jpg' }, more: false });
+      assert.equal(rssCalls.length - stale, 1, '새로 받으라는 계정은 미러를 부른다.');
+      assert.equal((await db.prepare('SELECT favicon_url FROM feeds WHERE id=?').bind('feed-known-avatar').first()).favicon_url, 'https://pbs.twimg.com/profile_images/123/avatar.jpg', '구독한 계정의 피드 아이콘도 새 사진으로 바뀐다.');
       rssMode = 'limited';
       assert.deepEqual(await resolveXAvatars(db, ['limitedface']), { avatars: {}, more: false }, '미러가 한도에 걸리면 찾지 못한 계정은 빼고 돌려준다.');
     } finally { Date.now = avatarNow; rssMode = 'ok'; }

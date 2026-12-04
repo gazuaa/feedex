@@ -33,5 +33,16 @@ export function xStatusId(url?: string | null, guid?: string | null): string | n
   return /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[a-z\d_]{1,15}\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(url.trim())?.[1] ?? null;
 }
 
+/**
+ * X 글 번호에 들어 있는 작성 시각(ISO). 번호 앞쪽 비트가 2010-11-04 기준 밀리초다.
+ * 미러 RSS의 인용 글에는 날짜가 없어서 이것으로 날짜를 보여 준다. 2010년 이전 옛 번호면 null.
+ */
+export function xStatusTime(url?: string | null): string | null {
+  const id = xStatusId(url);
+  if (!id || id.length < 15) return null;
+  const ms = Number(BigInt(id) >> 22n) + 1288834974657;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 // 구독 주소가 X 계정 프로필 그대로인 피드. X 계정들은 본문 보기를 함께 쓴다.
 export const isXProfileFeed = (url: string | null | undefined) => Boolean(url) && xProfile(url!)?.url === url!.toLowerCase();

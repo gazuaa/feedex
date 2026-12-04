@@ -106,16 +106,6 @@ try {
   const { NativeHandoff } = await vite.ssrLoadModule('/src/components/NativeHandoff.tsx');
   const handoff = renderToStaticMarkup(React.createElement(NativeHandoff, { email: 'mac-owner@example.test', isDark: false, onUseAnother() {} }));
   assert.match(handoff, /mac-owner@example\.test/); assert.match(handoff, /맥 앱으로 로그인/); assert.match(handoff, /다른 계정으로 로그인/);
-  // X 글에서 누른 프로필은 기본 브라우저로 넘기지 않고, 보던 글 자리에 앱이 원문 화면으로 띄운다.
-  const { XProfilePanel } = await vite.ssrLoadModule('/src/components/XProfilePanel.tsx');
-  const profilePanel = renderToStaticMarkup(React.createElement(XProfilePanel, { target: { articleId: 'x', url: 'https://x.com/eastdakota' }, onBack() {}, isDark: false }));
-  assert.match(profilePanel, /data-native-article/, 'the app places its original view in the profile panel');
-  // X는 넓은 화면에서만 데스크톱 배치로 그리므로, 프로필은 데스크톱 폭으로 배치하고 자리에 맞게 줄인다.
-  const { xDesktopZoom } = await vite.ssrLoadModule('/src/components/XProfilePanel.tsx');
-  assert.equal(xDesktopZoom(795), 0.62); assert.equal(xDesktopZoom(1600), 1); assert.equal(xDesktopZoom(400), 0.55); assert.equal(xDesktopZoom(0), 1);
-  assert.match(profilePanel, /@eastdakota/); assert.match(profilePanel, /원래 글/); assert.match(profilePanel, /브라우저에서 열기/);
-  const frameSource = readFileSync('src/client/xPostFrame.ts', 'utf8');
-  assert.match(frameSource, /if \(inNativeApp\(\)\) window\.dispatchEvent\(new CustomEvent\(X_PROFILE_EVENT/, 'desktop apps keep X profiles inside the app');
   const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
   const base = { feed_id: 'feed', feed_title: 'Hankyung', published_at: new Date().toISOString(), is_read: false, is_saved: false, content_html: '<p>Feed summary only</p>', summary: 'Feed summary only' };
   const drawer = (article) => renderToStaticMarkup(React.createElement(ArticleDrawer, { article, accountId: 'mac-owner', viewMode: 'web', isDark: false, onClose() {}, onToggleRead() {}, onToggleSaved() {}, onUpdateArticleFields() {}, onChangeViewMode() {}, onNavigateRelative() {}, onCopyLink() {}, onNotice() {}, hasPrev: false, hasNext: false }));

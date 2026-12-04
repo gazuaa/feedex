@@ -8,7 +8,8 @@ const KEEP = 7 * 86_400_000, RETRY = 10 * 60_000;
 const known = new Map<string, { url: string | null; at: number }>();
 const asked = new Map<string, number>();
 const listeners = new Set<() => void>();
-let loaded = false, queued = new Set<string>(), timer = 0;
+const refreshed = new Map<string, number>();
+let loaded = false, queued = new Set<string>(), stale = new Set<string>(), timer = 0;
 
 const key = (handle: string) => handle.toLowerCase();
 function load() {
@@ -38,10 +39,26 @@ export function rememberXAvatars(avatars: Iterable<[string, string]>) {
   if (changed) { save(); notify(); }
 }
 
+/**
+ * 그림을 받지 못한 프로필 사진. 계정이 사진을 바꾸면 예전 주소는 404가 된다.
+ * 기억한 주소를 버리고, 서버 캐시를 건너뛰어 미러에서 새 주소를 받아 오게 한다. 같은 계정은 10분에 한 번만 다시 묻는다.
+ */
+export function xAvatarFailed(handle: string | null | undefined, url: string) {
+  if (!handle) return;
+  load();
+  const id = key(handle);
+  if (Date.now() - (refreshed.get(id) || 0) < RETRY) return;
+  refreshed.set(id, Date.now());
+  if (known.get(id)?.url === url) { known.delete(id); save(); }
+  asked.delete(id);
+  stale.add(id);
+  request([id]);
+}
+
 function request(handles: string[]) {
   load();
   for (const handle of handles.map(key)) {
-    if (known.has(handle) || Date.now() - (asked.get(handle) || 0) < RETRY) continue;
+    if (!stale.has(handle) && (known.has(handle) || Date.now() - (asked.get(handle) || 0) < RETRY)) continue;
     queued.add(handle);
   }
   if (!queued.size || timer) return;
@@ -49,9 +66,10 @@ function request(handles: string[]) {
   timer = window.setTimeout(async () => {
     timer = 0;
     const batch = [...queued].slice(0, 20); queued = new Set([...queued].slice(20));
-    batch.forEach((handle) => asked.set(handle, Date.now()));
+    const refresh = batch.filter((handle) => stale.has(handle));
+    batch.forEach((handle) => { asked.set(handle, Date.now()); stale.delete(handle); });
     try {
-      const result = await apiRequest<{ avatars: Record<string, string | null>; more?: boolean }>('/api/x/avatars', { method: 'POST', body: JSON.stringify({ handles: batch }) });
+      const result = await apiRequest<{ avatars: Record<string, string | null>; more?: boolean }>('/api/x/avatars', { method: 'POST', body: JSON.stringify({ handles: batch, ...(refresh.length ? { refresh } : {}) }) });
       for (const [handle, url] of Object.entries(result.avatars || {})) known.set(key(handle), { url: url && /^https:\/\/pbs\.twimg\.com\/profile_images\//.test(url) ? url : null, at: Date.now() });
       save(); notify();
       // 서버가 한 번에 받는 수를 넘겨 남긴 계정은 곧바로 다시 묻는다. 미러가 한도에 걸렸으면 나중에 묻는다.

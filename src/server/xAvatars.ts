@@ -15,31 +15,39 @@ const edgeCache = () => (globalThis as unknown as { caches?: { default?: Cache }
  * 찾은 계정은 사진 주소나 null(사진 없음)을 돌려준다. 이번에 찾지 못한 계정은 빠진다.
  * `more`는 한 번에 받는 수를 넘겨 남겨 둔 계정이 있다는 뜻이다. 미러가 한도에 걸려 멈췄으면 false다.
  */
-export async function resolveXAvatars(db: D1DatabaseLike, input: unknown): Promise<{ avatars: Record<string, string | null>; more: boolean }> {
-  const handles = [...new Set((Array.isArray(input) ? input : []).filter((value): value is string => typeof value === 'string' && HANDLE.test(value)).map((value) => value.toLowerCase()))].slice(0, 20);
+export async function resolveXAvatars(db: D1DatabaseLike, input: unknown, refreshInput?: unknown): Promise<{ avatars: Record<string, string | null>; more: boolean }> {
+  const clean = (list: unknown) => [...new Set((Array.isArray(list) ? list : []).filter((value): value is string => typeof value === 'string' && HANDLE.test(value)).map((value) => value.toLowerCase()))];
+  const handles = clean(input).slice(0, 20);
+  // 기기가 받은 주소의 그림을 못 받은 계정(사진을 바꿔 예전 주소가 404). 캐시와 피드 표를 건너뛰고 미러에서 새로 받는다.
+  const refresh = new Set(clean(refreshInput).filter((handle) => handles.includes(handle)));
   const found: Record<string, string | null> = {};
   if (!handles.length) return { avatars: found, more: false };
   const cache = edgeCache();
-  for (const handle of handles) {
+  for (const handle of handles.filter((item) => !refresh.has(item))) {
     const hit = await cache?.match(cacheKey(handle)).catch(() => undefined);
     if (hit) found[handle] = ((await hit.json().catch(() => null)) as { url?: string | null } | null)?.url ?? null;
   }
-  const missing = handles.filter((handle) => !(handle in found));
+  const cached = new Set(Object.keys(found));
+  const missing = handles.filter((handle) => !(handle in found) && !refresh.has(handle));
   if (missing.length) {
     const rows = await db.prepare(`SELECT xml_url,favicon_url FROM feeds WHERE xml_url IN (${missing.map(() => '?').join(',')})`).bind(...missing.map((handle) => `https://x.com/${handle}`)).all<{ xml_url: string; favicon_url: string | null }>();
     for (const row of rows.results || []) if (row.favicon_url && PROFILE_IMAGE.test(row.favicon_url)) found[row.xml_url.slice('https://x.com/'.length)] = row.favicon_url;
   }
   let lookups = 0, more = false;
-  for (const handle of handles.filter((item) => !(item in found))) {
+  // 사진을 못 받은 계정을 먼저 받는다.
+  for (const handle of handles.filter((item) => !(item in found)).sort((a, b) => Number(refresh.has(b)) - Number(refresh.has(a)))) {
     if (lookups++ >= MIRROR_LOOKUPS) { more = true; break; }
     try {
       const feed = await fetchAndParseFeed(`https://x.com/${handle}`, db);
       found[handle] = feed.faviconUrl && PROFILE_IMAGE.test(feed.faviconUrl) ? feed.faviconUrl : null;
+      // 구독한 계정이면 목록 얼굴로 쓰는 피드 아이콘도 새 사진으로 바꿔 둔다.
+      if (refresh.has(handle) && found[handle]) await db.prepare('UPDATE feeds SET favicon_url=? WHERE xml_url=?').bind(found[handle], `https://x.com/${handle}`).run().catch(() => {});
     } catch (error) {
       // 미러가 한도에 걸렸으면 이번에는 그만 묻는다. 그 밖에 받지 못한 계정도 기억하지 않고 나중에 다시 묻는다.
       if (error instanceof XFeedError && error.retryAfter) break;
     }
   }
-  if (cache) await Promise.all(Object.entries(found).map(([handle, url]) => cache.put(cacheKey(handle), new Response(JSON.stringify({ url }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${url ? 7 * 86400 : 86400}` } })).catch(() => {})));
+  // 캐시에서 꺼낸 것은 다시 넣지 않는다. 다시 넣으면 기한이 계속 늘어 예전 사진 주소가 영영 남는다.
+  if (cache) await Promise.all(Object.entries(found).filter(([handle]) => !cached.has(handle)).map(([handle, url]) => cache.put(cacheKey(handle), new Response(JSON.stringify({ url }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${url ? 7 * 86400 : 86400}` } })).catch(() => {})));
   return { avatars: found, more };
 }

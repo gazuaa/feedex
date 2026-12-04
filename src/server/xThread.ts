@@ -3,6 +3,7 @@ import { parseHTML } from 'linkedom';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { xVideoHtml } from '../shared/xMedia';
 import { originalUrl, providers, readFeed, restProvider, restingUntil } from './xFeed';
+import { xStatusTime } from '../shared/xFeed';
 import { xThreadAuthorLink, X_THREAD_MARK, X_THREAD_STYLE, X_VIDEO_STYLE } from '../shared/xThreadStyle';
 import { lang, t } from '../shared/i18n';
 export { isXStatusUrl as xStatusUrl } from '../shared/xFeed';
@@ -292,7 +293,13 @@ function threadDocument(document: Element, main: Element, provider: string, stat
     const quoteMedia = (attachments ? media(box, href || statusUrl, kind, attachments) : '') || (kind === 'main' ? feedQuoteMedia(feedHtml) : '');
     const author = xThreadAuthorLink(user, `${avatar ? `<img class="mini" src="${escape(avatar)}" alt=""${lazy(kind)}>` : ''}<b>${name}</b> <span>${escape(user)}</span>`);
     const text = rich(box.querySelector('.quote-text'), true) || t('인용 글 열기', 'Open quoted post');
-    return `<div class="quote"><span class="who">${author}</span><a class="quote-post" href="${escape(href || statusUrl)}"><span class="text">${text}</span></a>${quoteMedia}</div>`;
+    // 원글처럼 인용 글에도 날짜를 둔다. 미러가 날짜를 주지 않으면 글 번호에서 읽는다.
+    const dated = box.querySelector('.tweet-date a');
+    const stamp = xStatusTime(href);
+    const shortDate = dated?.textContent?.trim() || (stamp ? new Intl.DateTimeFormat(lang(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(stamp)) : '');
+    const fullDate = dated?.getAttribute('title') || stamp || '';
+    const when = shortDate ? ` · <time title="${escape(fullDate)}">${escape(shortDate)}</time>` : '';
+    return `<div class="quote"><span class="who">${author}${when}</span><a class="quote-post" href="${escape(href || statusUrl)}"><span class="text">${text}</span></a>${quoteMedia}</div>`;
   };
   const stats = (item: Element) => {
     const labels: Record<string, string> = { 'icon-comment': t('댓글', 'Replies'), 'icon-retweet': t('재게시', 'Reposts'), 'icon-quote': t('인용', 'Quotes'), 'icon-heart': t('좋아요', 'Likes'), 'icon-views': t('조회', 'Views') };
