@@ -5,6 +5,7 @@ import playerUrl from './xFramePlayer.js?url';
 import { isXStatusUrl, xProfile } from '../shared/xFeed';
 import { isXArticleUrl, openInApp, xArticleCardTarget } from './share';
 import { opensOriginalSeparately } from './originalWindow';
+import { inNativeApp } from './nativeApp';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
 import { COMMIT_SHARE, isBackSwipe } from './swipeBack';
 import { bindPhotoZoom } from './photoZoom';
@@ -361,7 +362,7 @@ export function openPhotoViewer(rawUrls: string[], startIndex = 0) {
   return () => { if (mobile) { if (!closing && !closed) { closing = true; releaseHistory(); } } else close(); };
 }
 
-/** X 프로필을 앱 안 프로필 화면에 띄우라고 App에 알리는 이벤트. detail은 프로필 주소다. */
+/** 데스크톱 앱에서 X 프로필을 앱 안에 띄우라고 App에 알리는 이벤트. detail은 프로필 주소다. */
 export const X_PROFILE_EVENT = 'feedex:x-profile';
 
 export interface XQuoteHint {
@@ -388,12 +389,13 @@ export function useXPostFrame(frame: RefObject<HTMLIFrameElement | null>, onOpen
         openInApp(target, opensOriginalSeparately());
         return;
       }
-      // 작성자·멘션 프로필은 X 글 화면처럼 앱이 그린 프로필 화면으로 연다(App → XProfilePanel).
+      // 작성자·멘션 프로필. 데스크톱 앱은 기본 브라우저로 넘기지 않고 앱 안 원문 화면에 띄운다(App → XProfilePanel).
+      // 그 밖에는 아티클처럼 연다: 아이폰 홈 화면 앱은 X 앱이 받고, 컴퓨터 브라우저는 새 탭으로 연다.
       const profile = event.data?.sfeedXProfile;
       if (typeof profile === 'string') {
-        const account = xProfile(profile);
-        if (account) window.dispatchEvent(new CustomEvent(X_PROFILE_EVENT, { detail: account.url }));
-        else openInApp(profile.replace(/^http:/i, 'https:'), opensOriginalSeparately());
+        const target = xProfile(profile)?.url || profile.replace(/^http:/i, 'https:');
+        if (inNativeApp()) window.dispatchEvent(new CustomEvent(X_PROFILE_EVENT, { detail: target }));
+        else openInApp(target, opensOriginalSeparately());
         return;
       }
       const url = event.data?.sfeedXPost;

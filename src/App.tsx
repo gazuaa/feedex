@@ -183,7 +183,7 @@ export const App: React.FC = () => {
   const articleCache = useRef(new Map<string, ArticleItem>());
   const [showBlockedArticles, setShowBlockedArticles] = useState(false);
   const [xPostTarget, setXPostTarget] = useState<XPostTarget | null>(null);
-  // X 글의 프로필을 누르면 보던 글 자리에 앱이 그린 그 계정 화면을 띄운다(XProfilePanel).
+  // 데스크톱 앱에서 X 글의 프로필을 누르면 보던 글 자리에 그 프로필을 띄운다(XProfilePanel).
   const [xProfileTarget, setXProfileTarget] = useState<XProfileTarget | null>(null);
   const [renameFeed, setRenameFeed] = useState<{ accountId: string; feed: SubscriptionItem } | null>(null);
   const [historyFeed, setHistoryFeed] = useState<{ accountId: string; feed: SubscriptionItem } | null>(null);
@@ -1657,7 +1657,7 @@ export const App: React.FC = () => {
     setNotice(await copyText(url) ? t('링크를 복사했어요.', "Link copied.") : t('링크를 복사하지 못했어요. 원문을 열어 주소를 복사해 주세요.', "Could not copy the link. Open the original to copy its address."));
   }, []);
 
-  // X 글 화면에서 프로필을 누르면(xPostFrame) 보던 글 자리에 앱이 그린 그 계정 화면을 띄운다.
+  // 데스크톱 앱에서 X 글의 프로필을 누르면(xPostFrame) 보던 글 자리에 앱이 그 프로필을 띄운다.
   const selectedArticleIdRef = useRef(selectedArticleId); selectedArticleIdRef.current = selectedArticleId;
   useEffect(() => {
     const open = (event: Event) => {
@@ -1999,7 +1999,7 @@ export const App: React.FC = () => {
         }
         reader={
           <ErrorBoundary fallbackTitle={t("본문을 표시하는 중 오류가 발생했습니다", "Could not display the article")} onReset={() => { setXPostTarget(null); setXProfileTarget(null); setSelectedArticleId(null); }}>
-            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle} target={xProfileTarget} onBack={() => setXProfileTarget(null)} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} isDark={isDark} /> : <ArticleDrawer
+            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} target={xProfileTarget} onBack={() => setXProfileTarget(null)} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} isDark={isDark} /> : <ArticleDrawer
               key={selectedArticle?.id || 'empty-reader'}
               article={selectedArticle}
               resources={articleResources}
