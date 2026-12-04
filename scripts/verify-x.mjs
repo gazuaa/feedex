@@ -659,6 +659,20 @@ try {
     assert.equal(limitedImport.status, 'failed'); assert.equal(limitedImport.failureSaved, true);
     assert.ok(limitedImport.retryAfter > 0 && limitedImport.retryAfter <= 60, '가져오기 화면이 기다렸다 다시 받을 수 있게 대기 시간을 돌려준다.');
     assert.equal(rssCalls.length, limitCount + 2);
+    // 프로필 화면: 미러가 모두 쉬면 누군가 구독한 계정은 받아 둔 글을, 아니면 429와 Retry-After를 돌려준다.
+    await upsertFeedAndArticles(db, { title: 'Stored (@stored)', xmlUrl: 'https://x.com/stored', htmlUrl: 'https://x.com/stored', description: '', faviconUrl: 'https://pbs.twimg.com/profile_images/9/s.jpg', articles: [
+      { guid: 'x:2000000000000000009', title: 'kept', url: 'https://x.com/stored/status/2000000000000000009', author: null, summary: null, contentHtml: '<p>kept</p>', thumbnailUrl: null, publishedAt: '2026-11-01T00:00:00.000Z' },
+    ] });
+    const storedProfile = await (await request('/api/x-profile', { url: 'https://x.com/stored' })).json();
+    assert.equal(storedProfile.stale, true);
+    assert.ok(storedProfile.retryAfter > 0 && storedProfile.retryAfter <= 60);
+    assert.deepEqual(storedProfile.articles.map((item) => item.contentHtml), ['<p>kept</p>']);
+    assert.equal(storedProfile.feed.faviconUrl, 'https://pbs.twimg.com/profile_images/9/s.jpg');
+    const limitedProfile = await request('/api/x-profile', { url: 'https://x.com/nobodyhere' });
+    assert.equal(limitedProfile.status, 429);
+    assert.ok(Number(limitedProfile.headers.get('Retry-After')) > 0 && Number(limitedProfile.headers.get('Retry-After')) <= 60, '화면이 기다렸다 다시 불러올 수 있게 대기 시간을 알려 준다.');
+    assert.match((await limitedProfile.json()).error, /요청 한도/);
+    assert.equal(rssCalls.length, limitCount + 2, '프로필 화면도 쉬는 미러를 부르지 않는다.');
   } finally { Date.now = limitNow; }
 
   // 가져오기 화면은 한도 실패를 다음 계정으로 넘기지 않고, 기다렸다가 같은 계정부터 다시 받는다.

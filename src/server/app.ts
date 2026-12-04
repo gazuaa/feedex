@@ -581,10 +581,28 @@ app.post('/api/x-profile', async (c) => {
         .map((article) => ({ guid: article.guid, title: article.title, url: article.url, contentHtml: article.contentHtml, publishedAt: article.publishedAt })),
     });
   } catch (error) {
-    if (error instanceof XFeedError) return c.json({ error: error.message }, 502);
+    // 미러가 잠깐 막혔을 때 누군가 구독한 계정이면 받아 둔 글을 대신 보여 준다. 화면은 stale을 보고 곧 다시 불러온다.
+    const stored = await storedXProfile(c.env.DB, profile.url);
+    const retryAfter = error instanceof XFeedError && error.retryAfter ? Math.min(600, error.retryAfter) : undefined;
+    if (stored) return c.json({ ...stored, profile: null, stale: true, retryAfter: retryAfter ?? null });
+    if (retryAfter) c.header('Retry-After', String(retryAfter));
+    if (error instanceof XFeedError) return c.json({ error: error.message }, retryAfter ? 429 : 502);
     return c.json({ error: t('X 계정 글을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'Could not load posts from this X account. Try again shortly.') }, 502);
   }
 });
+
+/** 미러에서 못 받았을 때 쓸, 구독한 X 계정 피드에 받아 둔 최근 글 30개. 아무도 구독하지 않았으면 null. */
+async function storedXProfile(db: Env["DB"], profileUrl: string) {
+  const feed = await db.prepare('SELECT id,title,favicon_url FROM feeds WHERE xml_url=? LIMIT 1').bind(profileUrl).first<{ id: string; title: string; favicon_url: string | null }>().catch(() => null);
+  if (!feed) return null;
+  const rows = await db.prepare(`SELECT guid,title,url,content_html,published_at FROM articles WHERE feed_id=? AND url LIKE 'https://x.com/%'
+    ORDER BY published_at DESC LIMIT 30`).bind(feed.id).all<{ guid: string; title: string; url: string; content_html: string | null; published_at: string }>().catch(() => null);
+  if (!rows?.results.length) return null;
+  return {
+    feed: { title: feed.title, htmlUrl: profileUrl, faviconUrl: feed.favicon_url },
+    articles: rows.results.map((row) => ({ guid: row.guid, title: row.title, url: row.url, contentHtml: row.content_html, publishedAt: row.published_at })),
+  };
+}
 
 app.post('/api/rss-builder/analyse', async (c) => {
   const body = await c.req.json<{ url?: string }>().catch(() => null);

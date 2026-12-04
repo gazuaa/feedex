@@ -145,7 +145,8 @@ export function rememberProfile(user: UserProfile) {
 export function rememberedProfile(token: string): UserProfile | null {
   try { const saved = JSON.parse(localStorage.getItem('sfeed_verified_profile') || 'null'); return saved?.token === token && saved.user?.id ? saved.user : null; } catch { return null; }
 }
-export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message); } }
+// retryAfter는 서버가 Retry-After로 알려 준, 다시 시도해도 되는 때까지 남은 초다.
+export class ApiError extends Error { constructor(message: string, readonly status: number, readonly retryAfter?: number) { super(message); } }
 
 export function apiRequest<T>(path: string, options?: RequestInit): Promise<T>;
 export function apiRequest(path: string, options: RequestInit, responseType: 'blob'): Promise<Blob>;
@@ -176,7 +177,8 @@ export async function apiRequest<T>(
     if (!res.ok) {
       let errorMsg = `HTTP ${res.status}`;
       try { const data = await res.json(); if (data?.error) errorMsg = data.error; } catch { /* 오류 본문이 없으면 상태 코드를 쓴다. */ }
-      throw new ApiError(errorMsg, res.status);
+      const retryAfter = Number(res.headers.get('Retry-After'));
+      throw new ApiError(errorMsg, res.status, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
     }
     const data = responseType === 'blob' ? await res.blob() : await res.json() as T;
     report(true);

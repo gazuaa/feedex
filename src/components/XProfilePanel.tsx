@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BadgeCheck, CalendarDays, ChevronLeft, ExternalLink, Link2, Loader2, MapPin, RefreshCw } from 'lucide-react';
-import { apiRequest, type ArticleItem } from '../client/api';
+import { ApiError, apiRequest, type ArticleItem } from '../client/api';
 import { parseXPost } from '../client/xTimeline';
 import { useXAvatars } from '../client/xAvatars';
 import { inNativeApp, nativeBridge } from '../client/nativeApp';
@@ -22,7 +22,11 @@ interface ProfileResponse {
   feed: { title: string; htmlUrl: string; faviconUrl: string | null };
   profile?: XProfileCard | null;
   articles: { guid: string; title: string; url: string; contentHtml: string | null; publishedAt: string }[];
+  // 미러가 잠깐 막혀 feedex에 받아 둔 글을 대신 돌려줬을 때. retryAfter초 뒤 다시 불러온다.
+  stale?: boolean; retryAfter?: number | null;
 }
+// 미러가 막혔을 때 저절로 다시 불러오는 횟수와 가장 긴 대기 시간.
+const AUTO_RETRIES = 3, MAX_WAIT_SECONDS = 90;
 
 /** 받은 글을 X 목록 줄(XPostRow)이 읽는 모양으로 바꾼다. 구독한 피드가 아니라 읽음·저장 기록은 없다. */
 function profileArticles(handle: string, response: ProfileResponse): ArticleItem[] {
@@ -62,14 +66,36 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
   const [response, setResponse] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const [openPost, setOpenPost] = useState<string | null>(null);
+  // 미러 두 곳이 모두 잠깐 막히면 서버가 풀리는 때(초)를 알려 준다. 그때 저절로 다시 불러온다.
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const autoTries = useRef(0);
+  useEffect(() => { autoTries.current = 0; }, [target.url]);
   useEffect(() => {
     const controller = new AbortController();
-    setError('');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = (seconds: number) => {
+      if (autoTries.current >= AUTO_RETRIES) return false;
+      autoTries.current++;
+      const wait = Math.min(MAX_WAIT_SECONDS, Math.max(3, Math.ceil(seconds)));
+      setWaitSeconds(wait);
+      timer = setTimeout(() => setRetry((value) => value + 1), (wait + 1) * 1000);
+      return true;
+    };
+    setError(''); setWaitSeconds(0);
     apiRequest<ProfileResponse>('/api/x-profile', { method: 'POST', body: JSON.stringify({ url: target.url }), signal: controller.signal })
-      .then(setResponse)
-      .catch((reason) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : t('X 계정 글을 불러오지 못했습니다.', 'Could not load posts from this X account.')); });
-    return () => controller.abort();
+      .then((next) => {
+        setResponse(next);
+        if (next.stale) later(next.retryAfter || 30);
+        else autoTries.current = 0;
+      })
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && reason.status === 429 && later(reason.retryAfter || 30)) return;
+        setError(reason instanceof Error ? reason.message : t('X 계정 글을 불러오지 못했습니다.', 'Could not load posts from this X account.'));
+      });
+    return () => { controller.abort(); if (timer) clearTimeout(timer); };
   }, [target.url, retry]);
+  const reload = () => { autoTries.current = 0; setResponse(null); setRetry((value) => value + 1); };
   const articles = useMemo(() => response ? profileArticles(handle, response) : [], [handle, response]);
   const posts = useMemo(() => new Map(articles.map((article) => [article.id, parseXPost(article)])), [articles]);
   const avatarOf = useXAvatars([handle, ...[...posts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle])]);
@@ -90,7 +116,7 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
     <header className={`feedex-linked-post-header flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
       <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={onBack}><ChevronLeft size={21} /><span>{t('원래 글', 'Back')}</span></button>
       <span className="min-w-0 flex-1 truncate text-sm text-slate-500">@{handle}</span>
-      <button type="button" aria-label={t('X 프로필 새로고침', 'Reload X profile')} className="p-3" onClick={() => { setResponse(null); setRetry((value) => value + 1); }}><RefreshCw size={19} /></button>
+      <button type="button" aria-label={t('X 프로필 새로고침', 'Reload X profile')} className="p-3" onClick={reload}><RefreshCw size={19} /></button>
       <button type="button" aria-label={t('X에서 열기', 'Open on X')} title={t('X에서 열기', 'Open on X')} className="p-3" onClick={openOnX}><ExternalLink size={19} /></button>
     </header>
     <div className="flex-1 min-h-0 overflow-y-auto">
@@ -118,7 +144,9 @@ export function XProfilePanel({ accountId, source, target, onBack, isDark }: { a
             </p>}
           </div>
         </div>
-        {error ? <p role="alert" className="px-4 py-6 text-sm text-slate-500">{error}</p>
+        {response?.stale && <p role="status" className="px-4 py-2 text-[13px] text-slate-500">{t('X 미러가 잠시 바빠서 feedex에 받아 둔 글을 보여 드려요. 곧 다시 불러옵니다.', 'X mirrors are busy, so these are posts feedex already has. Reloading shortly.')}</p>}
+        {error ? <div role="alert" className="px-4 py-6 text-sm text-slate-500"><p>{error}</p><button type="button" onClick={reload} className={`mt-3 rounded-full border px-4 py-1.5 font-semibold ${isDark ? 'border-slate-600 text-slate-100' : 'border-slate-300 text-slate-900'}`}>{t('다시 시도', 'Try again')}</button></div>
+          : !response && waitSeconds ? <p role="status" className="flex items-center justify-center gap-2 px-4 py-10 text-center text-sm text-slate-400"><Loader2 className="h-5 w-5 shrink-0 animate-spin" />{t(`X 미러가 잠시 바빠요. ${waitSeconds}초 뒤 다시 불러옵니다…`, `X mirrors are busy. Trying again in ${waitSeconds}s…`)}</p>
           : !response ? <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400"><Loader2 className="h-5 w-5 animate-spin" />{t('X 공개 게시물을 불러오는 중입니다…', 'Loading public X posts…')}</p>
           : !articles.length ? <p className="px-4 py-6 text-sm text-slate-500">{t('공개 게시물이 없어요.', 'No public posts.')}</p>
           : <div className="feedex-x-timeline">
