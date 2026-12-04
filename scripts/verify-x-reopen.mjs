@@ -4,7 +4,7 @@ import {JSDOM} from 'jsdom';
 import {createServer} from 'vite';
 
 const vite=await createServer({configFile:false,server:{middlewareMode:true,ws:false},appType:'custom',logLevel:'silent'});
-const {window}=new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://feedex.example.test/' });
+const {window}=new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://feedex.example.test/', pretendToBeVisual: true });
 // 실제로 탐색하지 않는 jsdom의 자동 load는 막고, 테스트가 사본 로딩 시점을 정한다.
 window.document.addEventListener('load', event => {
   if (event.isTrusted && event.target instanceof window.HTMLIFrameElement) event.stopImmediatePropagation();
@@ -161,7 +161,55 @@ try{
     await pick('button[aria-label="요약"]');
     assert.equal(quoteSummaries, 1, '같은 글의 요약을 다시 펼칠 때 이미 받은 내용을 쓴다.');
   } finally { globalThis.fetch = originalFetch; }
-  console.log('PASS: real reader preview-to-ready frame replacement that keeps the same preview frame until the saved copy loads, cached A/B/A reopening and no duplicate copy requests.');
+  // 휴대폰 프로필을 아래로 내리면 이전 쪽을 이어받고, 한도에 걸렸을 때는 보던 목록을 둔 채 다시 시도한다.
+  {
+    const { XProfilePanel } = await vite.ssrLoadModule('/src/components/XProfilePanel.tsx');
+    const previousObserver = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver');
+    const older = { provider: 'https://ruf.st', cursor: 'cursor-001' };
+    const profileUrl = 'https://x.com/test';
+    const item = (id) => ({ guid: `x:${id}`, title: `Post ${id}`, url: `${profileUrl}/status/${id}`, contentHtml: `<p>Post ${id}</p>`, publishedAt: '2026-11-04T00:00:00Z' });
+    let nearBottom, finishPage, pages = 0;
+    Object.defineProperty(globalThis, 'IntersectionObserver', { configurable: true, value: class {
+      constructor(callback, { root }) { assert.ok(root.classList.contains('overflow-y-auto')); nearBottom = () => callback([{ isIntersecting: true }]); }
+      observe() {}
+      disconnect() { nearBottom = undefined; }
+    } });
+    globalThis.fetch = async (path, init) => {
+      if (path === '/api/x/avatars') return Response.json({ avatars: {} });
+      assert.equal(path, '/api/x-profile');
+      const body = JSON.parse(init.body);
+      if (!body.older) return Response.json({ feed: { title: 'Test', htmlUrl: profileUrl, faviconUrl: null }, articles: [item(3), item(2)], older });
+      assert.deepEqual(body, { url: profileUrl, older });
+      pages++;
+      return new Promise((resolve) => { finishPage = resolve; });
+    };
+    try {
+      media.matches = true;
+      await act(async () => { root.render(React.createElement(XProfilePanel, { accountId: props.accountId, source: rows[0], target: { articleId: rows[0].id, url: profileUrl }, onBack() {}, isDark: false })); });
+      const posts = () => [...document.querySelectorAll('.feedex-x-post')];
+      const initial = posts();
+      assert.equal(initial.length, 2);
+      await act(async () => { nearBottom(); nearBottom(); });
+      assert.equal(pages, 1);
+      await act(async () => { finishPage(Response.json({ error: '잠시 뒤 다시 시도해 주세요.' }, { status: 429 })); });
+      assert.deepEqual(posts(), initial);
+      assert.equal(nearBottom, undefined);
+      const retry = [...document.querySelectorAll('button')].find((button) => button.textContent === '다시 시도');
+      await act(async () => { retry.click(); });
+      await act(async () => { finishPage(Response.json({ articles: [item(2), item(1)], older: null })); });
+      assert.equal(posts().length, 3);
+      assert.deepEqual(posts().slice(0, 2), initial);
+      assert.match(posts().at(-1).textContent, /Post 1/);
+      assert.equal(nearBottom, undefined);
+      assert.equal(pages, 2);
+    } finally {
+      media.matches = false;
+      globalThis.fetch = originalFetch;
+      if (previousObserver) Object.defineProperty(globalThis, 'IntersectionObserver', previousObserver);
+      else delete globalThis.IntersectionObserver;
+    }
+  }
+  console.log('PASS: real reader preview-to-ready frame replacement, cached A/B/A reopening, no duplicate copy requests, and mobile X profile pagination with retry and deduplication.');
 }finally{
   if(root)await act(async()=>root.unmount());
   window.close();

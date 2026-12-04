@@ -721,6 +721,18 @@ try {
     const { noteXFeed, backfillXFeeds } = await vite.ssrLoadModule('/src/server/xBackfill.ts');
     const first = await fetchFeed('@history');
     assert.equal(first.articles.length, 20); assert.equal(first.xOlder.cursor, 'cursor-25');
+    const profileUrl = 'https://x.com/history';
+    const profilePage = async (older) => (await request('/api/x-profile', { url: profileUrl, older })).json();
+    const profileFirst = await profilePage();
+    assert.deepEqual(profileFirst.older, first.xOlder);
+    assert.equal(profileFirst.articles.length, 20);
+    const profileSecond = await profilePage(profileFirst.older);
+    assert.deepEqual(profileSecond.articles.map((article) => article.title), Array.from({ length: 20 }, (_, index) => `History ${25 - index}`));
+    const profileThird = await profilePage(profileSecond.older);
+    assert.equal(profileThird.articles.length, 5);
+    assert.deepEqual(await profilePage(profileThird.older), { articles: [], older: null });
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM feeds WHERE xml_url=?').bind(profileUrl).first()).n, 0, '프로필에서 45개를 열어도 피드를 만들지 않는다.');
+    assert.equal((await request('/api/x-profile', { url: profileUrl, older: { ...first.xOlder, cursor: '' } })).status, 400);
     const { feedId } = await upsertFeedAndArticles(db, first);
     const reader = (await db.prepare('SELECT id FROM users LIMIT 1').first()).id;
     await db.prepare('INSERT INTO subscriptions(id,user_id,feed_id,created_at) VALUES(?,?,?,?)').bind('sub-history', reader, feedId, new Date().toISOString()).run();

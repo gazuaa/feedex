@@ -19,7 +19,7 @@ import type { OpmlFeed } from '../shared/opml';
 import { normalizeFeedUrl } from '../shared/feedDiscovery';
 import { xRoutes } from './xConnection';
 import { feedHistoryRoutes } from './feedHistory';
-import { providers as xProviders, XFeedError } from './xFeed';
+import { fetchXOlderPage, providers as xProviders, XFeedError, xOlderPage } from './xFeed';
 import { fetchXProfileCard } from './xProfileCard';
 import { mirrorStatuses, staleXAccounts } from './xMirrorHealth';
 import { inheritXView, saveXView } from './xViews';
@@ -30,7 +30,7 @@ import { requestLang, runWithLang } from './requestLang';
 import { lang, t } from '../shared/i18n';
 import { articleSummary, articleSummaryColumn, saveArticleSummary } from './articleSummaries';
 import { clearOpmlFailure, listOpmlFailures, recordOpmlFailure } from './opmlFailures';
-import { fetchAndParseFeed, parseOpml, generateOpml, type ParsedFeed } from './rssParser';
+import { fetchAndParseFeed, parseXmlFeedContent, parseOpml, generateOpml, type ParsedFeed } from './rssParser';
 import { READER_FALLBACK_MARK, readerBodyNeedsRefresh, realFullContent, scrapeFullArticle } from './readerScraper';
 import { checkEmbeddable } from './framing';
 import { fetchWebView } from './webView';
@@ -565,20 +565,25 @@ app.post('/api/discover/preview', async (c) => {
 // X 글 화면에서 누른 프로필을 앱 안에서 보여 줄 때 쓰는 그 계정의 최근 공개 글. 미리 보기처럼 읽기 전용이라
 // 피드·글·구독을 만들지 않는다. 목록 줄을 그리려고 미러 본문(contentHtml)까지, 머리에 쓸 프로필 칸까지 돌려준다.
 app.post('/api/x-profile', async (c) => {
-  const body = await c.req.json<{ url?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ url?: unknown; older?: { provider?: unknown; cursor?: unknown } }>().catch(() => null);
   const profile = typeof body?.url === 'string' ? xProfile(body.url) : null;
   if (!profile) return c.json({ error: t('X 계정 주소가 아닙니다.', 'Not an X account address.') }, 400);
+  if (body?.older !== undefined) {
+    const cursor = xOlderPage(body.older?.provider, body.older?.cursor);
+    if (!cursor) return c.json({ error: t('이전 글을 불러올 위치가 올바르지 않습니다.', 'Invalid position for older posts.') }, 400);
+    const page = await fetchXOlderPage(profile.url, cursor, parseXmlFeedContent, c.env.DB);
+    if (page === 'limited') return c.json({ error: t('X 미러가 잠시 바빠요. 잠시 뒤 다시 시도해 주세요.', 'The X mirror is busy. Try again in a moment.') }, 429);
+    if (page === 'failed') return c.json({ error: t('이전 글을 불러오지 못했어요.', 'Could not load older posts.') }, 502);
+    return c.json({ articles: xProfileArticles(page.articles), older: page.older ?? null });
+  }
   try {
     // 프로필 칸(소개·위치·가입일·팔로워 등)은 계정 페이지에서 따로 읽는다. 못 읽어도 글은 보여 준다.
     const [parsed, card] = await Promise.all([fetchAndParseFeed(profile.url, c.env.DB), fetchXProfileCard(profile.username, c.env.DB).catch(() => null)]);
     return c.json({
       feed: { title: parsed.title, htmlUrl: profile.url, faviconUrl: parsed.faviconUrl },
       profile: card,
-      articles: parsed.articles
-        .filter((article) => /^https:\/\/x\.com\//i.test(article.url))
-        .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-        .slice(0, 30)
-        .map((article) => ({ guid: article.guid, title: article.title, url: article.url, contentHtml: article.contentHtml, publishedAt: article.publishedAt })),
+      articles: xProfileArticles(parsed.articles),
+      older: parsed.xOlder ?? null,
     });
   } catch (error) {
     // 미러가 잠깐 막혔을 때 누군가 구독한 계정이면 받아 둔 글을 대신 보여 준다. 화면은 stale을 보고 곧 다시 불러온다.
@@ -591,6 +596,11 @@ app.post('/api/x-profile', async (c) => {
   }
 });
 
+function xProfileArticles(articles: ParsedFeed['articles']) {
+  return articles.map(({ guid, title, url, contentHtml, publishedAt }) => ({ guid, title, url, contentHtml, publishedAt }))
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+}
+
 /** 미러에서 못 받았을 때 쓸, 구독한 X 계정 피드에 받아 둔 최근 글 30개. 아무도 구독하지 않았으면 null. */
 async function storedXProfile(db: Env["DB"], profileUrl: string) {
   const feed = await db.prepare('SELECT id,title,favicon_url FROM feeds WHERE xml_url=? LIMIT 1').bind(profileUrl).first<{ id: string; title: string; favicon_url: string | null }>().catch(() => null);
@@ -601,6 +611,7 @@ async function storedXProfile(db: Env["DB"], profileUrl: string) {
   return {
     feed: { title: feed.title, htmlUrl: profileUrl, faviconUrl: feed.favicon_url },
     articles: rows.results.map((row) => ({ guid: row.guid, title: row.title, url: row.url, contentHtml: row.content_html, publishedAt: row.published_at })),
+    older: null,
   };
 }
 

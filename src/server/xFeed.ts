@@ -123,10 +123,11 @@ export function dropStaleReposts(articles: ParsedArticle[], seenAt?: number): Pa
 /** 미러가 알려 준 더 옛날 글 쪽. 미러마다 위치 값이 다를 수 있어 그 미러와 함께 기억한다. */
 export interface XOlderPage { provider: string; cursor: string }
 // 미러 RSS는 Min-Id 헤더로 다음 쪽(더 옛날 글)의 위치를 알려 준다.
-const olderPage = (response: Response, provider: string): XOlderPage | undefined => {
-  const cursor = response.headers.get('Min-Id');
-  return cursor && /^[\w-]{8,500}$/.test(cursor) ? { provider, cursor } : undefined;
-};
+export function xOlderPage(provider: unknown, cursor: unknown): XOlderPage | undefined {
+  if (typeof provider !== 'string' || typeof cursor !== 'string' || !/^[\w-]{8,500}$/.test(cursor)) return;
+  const current = currentProvider(provider);
+  if (providers.includes(current)) return { provider: current, cursor };
+}
 
 // 미러 RSS 한 쪽을 읽는다. 다른 계정이나 보안 확인 페이지면 null이다. 글 주소와 본문의 미러 주소는 X 주소로 바꾼다.
 function readXPage(xml: string, provider: string, profile: { username: string; url: string }, parse: Parse) {
@@ -171,7 +172,7 @@ export async function fetchXOlderPage(profileUrl: string, page: XOlderPage, pars
     const read = readXPage(await readFeed(response), provider, profile, parse);
     if (!read) { await recordMirror(db, provider, { kind: 'failed', detail: NOT_A_FEED }); return 'failed'; }
     await recordMirror(db, provider, { kind: 'ok' });
-    const older = olderPage(response, provider);
+    const older = xOlderPage(provider, response.headers.get('Min-Id'));
     // 글이 없는 쪽이나 같은 위치를 다시 알려 주면 끝까지 받은 것이다. 빈 쪽 판단은 거르기 전의 글 수로 한다.
     return { articles: dropStaleReposts(read.articles), older: read.articles.length && older?.cursor !== page.cursor ? older : undefined };
   } catch (error) { await recordMirror(db, provider, { kind: 'failed', detail: describeError(error) }); return 'failed'; }
@@ -227,7 +228,7 @@ export async function fetchXFeed(input: string, parse: Parse, db?: D1DatabaseLik
           // 채널 이미지는 계정의 프로필 사진이다. 목록과 X 타임라인의 얼굴로 쓴다.
           faviconUrl: profileImage(xml, provider, hosts) || 'https://abs.twimg.com/favicons/twitter.3.ico',
           articles: dropStaleReposts(read.articles, Date.now()),
-          xOlder: olderPage(response, provider),
+          xOlder: xOlderPage(provider, response.headers.get('Min-Id')),
         };
         cachedBytes -= cache.get(profile.url)?.bytes || 0;
         cache.delete(profile.url);

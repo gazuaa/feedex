@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BadgeCheck, CalendarDays, ChevronLeft, ExternalLink, Link2, Loader2, MapPin, RefreshCw } from 'lucide-react';
 import { ApiError, apiRequest, type ArticleItem } from '../client/api';
 import { parseXPost } from '../client/xTimeline';
@@ -13,6 +13,7 @@ import { WebPager } from './ArticleDrawer';
 import { pushReaderLayer, type ReaderLayer } from '../client/navigation';
 import { useMobileViewport } from '../client/mobile';
 import { locale, t } from '../shared/i18n';
+import type { XOlderPage } from '../server/xFeed';
 
 export interface XProfileTarget { articleId: string; url: string }
 /** 서버(xProfileCard.ts)가 미러 계정 페이지에서 읽은 프로필 칸. 못 읽으면 null이다. */
@@ -21,10 +22,13 @@ export interface XProfileCard {
   location: string | null; website: { href: string; label: string } | null; joinedAt: string | null;
   stats: { posts: number | null; following: number | null; followers: number | null; likes: number | null };
 }
-interface ProfileResponse {
+interface ProfilePage {
+  articles: { guid: string; title: string; url: string; contentHtml: string | null; publishedAt: string }[];
+  older: XOlderPage | null;
+}
+interface ProfileResponse extends ProfilePage {
   feed: { title: string; htmlUrl: string; faviconUrl: string | null };
   profile?: XProfileCard | null;
-  articles: { guid: string; title: string; url: string; contentHtml: string | null; publishedAt: string }[];
   // 미러가 잠깐 막혀 feedex에 받아 둔 글을 대신 돌려줬을 때. retryAfter초 뒤 다시 불러온다.
   stale?: boolean; retryAfter?: number | null;
 }
@@ -69,6 +73,11 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
   const [response, setResponse] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const [openPost, setOpenPost] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState('');
+  const olderRequest = useRef<AbortController | null>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const olderButton = useRef<HTMLButtonElement>(null);
   // 휴대폰에서는 프로필 화면을 기록 한 칸으로 쌓아 뒤로 밀기가 원래 글로 돌아오게 한다(XPostPanel과 같다).
   const isMobile = useMobileViewport();
   const layer = useRef<ReaderLayer | null>(null);
@@ -105,9 +114,58 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
         if (reason instanceof ApiError && reason.status === 429 && later(reason.retryAfter || 30)) return;
         setError(reason instanceof Error ? reason.message : t('X 계정 글을 불러오지 못했습니다.', 'Could not load posts from this X account.'));
       });
-    return () => { controller.abort(); if (timer) clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+      if (timer) clearTimeout(timer);
+    };
   }, [target.url, retry]);
-  const reload = () => { autoTries.current = 0; setResponse(null); setRetry((value) => value + 1); };
+  const reload = () => {
+    autoTries.current = 0;
+    olderRequest.current?.abort();
+    olderRequest.current = null;
+    setLoadingOlder(false);
+    setOlderError('');
+    setResponse(null);
+    setRetry((value) => value + 1);
+  };
+  const older = response?.older;
+  const loadOlder = useCallback(async () => {
+    if (!older || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setLoadingOlder(true);
+    setOlderError('');
+    try {
+      const next = await apiRequest<ProfilePage>('/api/x-profile', { method: 'POST', body: JSON.stringify({ url: target.url, older }), signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setResponse((current) => {
+        if (!current || current.older !== older) return current;
+        // 앞 페이지 끝에 있던 글이 다시 와도 한 번만 보여 주고, 기존 줄은 그대로 둔다.
+        const merged = new Map(current.articles.map((article) => [article.guid, article]));
+        for (const article of next.articles) if (!merged.has(article.guid)) merged.set(article.guid, article);
+        return { ...current, articles: [...merged.values()], older: next.older };
+      });
+    } catch (reason) {
+      if (!controller.signal.aborted) setOlderError(reason instanceof ApiError ? reason.message : t('이전 글을 불러오지 못했어요.', 'Could not load older posts.'));
+    } finally {
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }, [older, target.url]);
+  useEffect(() => {
+    const root = scrollArea.current;
+    const button = olderButton.current;
+    if (!root || !button || openPost || olderError || loadingOlder || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) void loadOlder();
+    }, { root, rootMargin: '0px 0px 240px' });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [loadOlder, openPost, isMobile, olderError, loadingOlder]);
   const articles = useMemo(() => response ? profileArticles(handle, response) : [], [handle, response]);
   const posts = useMemo(() => new Map(articles.map((article) => [article.id, parseXPost(article)])), [articles]);
   const avatarOf = useXAvatars([handle, ...[...posts.values()].flatMap((post) => [post.quote?.handle || '', post.avatar ? '' : post.handle])]);
@@ -133,7 +191,7 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
       <button type="button" aria-label={t('X 프로필 새로고침', 'Reload X profile')} className="p-3" onClick={reload}><RefreshCw size={19} /></button>
       <button type="button" aria-label={t('X에서 열기', 'Open on X')} title={t('X에서 열기', 'Open on X')} className="p-3" onClick={openOnX}><ExternalLink size={19} /></button>
     </header>
-    <WebPager enabled={isMobile} onBack={back}><div className="flex-1 min-h-0 overflow-y-auto">
+    <WebPager enabled={isMobile} onBack={back}><div ref={scrollArea} className="flex-1 min-h-0 overflow-y-auto">
       <div className={`mx-auto w-full max-w-[600px] min-h-full sm:border-x ${line}`}>
         {/* 프로필 머리: 배경 사진 위에 프로필 사진을 걸치고, 이름·소개·위치·웹사이트·가입일·숫자를 X 프로필 순서로 둔다. */}
         <div className={`border-b ${line}`}>
@@ -162,10 +220,17 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
         {error ? <div role="alert" className="px-4 py-6 text-sm text-slate-500"><p>{error}</p><button type="button" onClick={reload} className={`mt-3 rounded-full border px-4 py-1.5 font-semibold ${isDark ? 'border-slate-600 text-slate-100' : 'border-slate-300 text-slate-900'}`}>{t('다시 시도', 'Try again')}</button></div>
           : !response && waitSeconds ? <p role="status" className="flex items-center justify-center gap-2 px-4 py-10 text-center text-sm text-slate-400"><Loader2 className="h-5 w-5 shrink-0 animate-spin" />{t(`X 미러가 잠시 바빠요. ${waitSeconds}초 뒤 다시 불러옵니다…`, `X mirrors are busy. Trying again in ${waitSeconds}s…`)}</p>
           : !response ? <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400"><Loader2 className="h-5 w-5 animate-spin" />{t('X 공개 게시물을 불러오는 중입니다…', 'Loading public X posts…')}</p>
-          : !articles.length ? <p className="px-4 py-6 text-sm text-slate-500">{t('공개 게시물이 없어요.', 'No public posts.')}</p>
+          : !articles.length && !older ? <p className="px-4 py-6 text-sm text-slate-500">{t('공개 게시물이 없어요.', 'No public posts.')}</p>
           : <div className="feedex-x-timeline">
             {articles.map((article) => <XPostRow key={article.id} article={article} post={posts.get(article.id) || parseXPost(article)} avatarOf={avatarOf} selected={false} blocked={false} tracksRead={false} onSelectArticle={open} onOpenXPost={open} isDark={isDark} />)}
           </div>}
+        {older && <div className="px-4 py-4 text-center [overflow-anchor:none]">
+          {olderError && <p role="alert" className="mb-2 text-sm text-slate-500">{olderError}</p>}
+          <button ref={olderButton} type="button" disabled={loadingOlder} onClick={() => void loadOlder()} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${line}`}>
+            {loadingOlder && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
+            {loadingOlder ? t('이전 글 불러오는 중…', 'Loading older posts…') : olderError ? t('다시 시도', 'Try again') : t('이전 글 더 보기', 'Load older posts')}
+          </button>
+        </div>}
       </div>
     </div></WebPager>
   </section></div>{post}</>;
