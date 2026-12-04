@@ -62,6 +62,8 @@ export interface AppVersionOptions {
   reload: () => void;
   storage: Store | null;
   now?: () => number;
+  /** 새 버전을 찾았지만 읽는 중이라 미뤘을 때 바로 바꾸는 함수를, 바꿨거나 없으면 null을 알린다(화면의 '새 버전 적용' 버튼). */
+  onAvailable?: (apply: (() => void) | null) => void;
 }
 
 export class AppVersionWatch {
@@ -88,9 +90,18 @@ export class AppVersionWatch {
       if (!bundle || bundle === this.options.current) return;
       next = bundle;
     }
-    if (this.triedRecently(next, now)) { this.waiting = null; return; }
-    if (!this.options.canSwap()) { this.waiting = next; return; }
+    if (this.triedRecently(next, now)) { this.waiting = null; this.options.onAvailable?.(null); return; }
+    if (!this.options.canSwap()) {
+      this.waiting = next;
+      const version = next;
+      this.options.onAvailable?.(() => this.swap(version, (this.options.now ?? Date.now)()));
+      return;
+    }
+    this.swap(next, now);
+  }
+  private swap(next: string, now: number) {
     this.waiting = null;
+    this.options.onAvailable?.(null);
     try { this.options.storage?.setItem(SWAP_KEY, JSON.stringify({ to: next, at: now })); this.options.storage?.setItem(UPDATED_KEY, String(now)); } catch {}
     this.options.beforeSwap();
     this.options.reload();
@@ -113,7 +124,7 @@ export function quietForSwap(now: number, lastInput: number, shownAt: number) {
 }
 
 /** 화면을 켜 둔 맥 앱에서도 새 배포를 확인한다. 숨겨진 동안에는 요청하지 않는다. */
-export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'beforeSwap'>): () => void {
+export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'beforeSwap' | 'onAvailable'>): () => void {
   const current = runningVersion(document); if (!current) return () => {};
   let active = true;
   let lastInput = -Infinity, shownAt = Date.now();
@@ -122,6 +133,7 @@ export function watchAppVersion(options: Pick<AppVersionOptions, 'canSwap' | 'be
     ...options, current, storage: session(),
     canSwap: () => active && document.visibilityState === 'visible' && quietForSwap(Date.now(), lastInput, shownAt) && options.canSwap(),
     reload: () => window.location.reload(),
+    onAvailable: (apply) => { if (active) options.onAvailable?.(apply); },
     loadShell: async () => {
       const response = await fetch(`/?feedex-version-check=${Date.now()}`, { cache: 'no-store', credentials: 'same-origin' });
       if (!response.ok) throw new Error(t(`앱 껍데기 응답 오류 (HTTP ${response.status})`, `Could not load the app (HTTP ${response.status})`));

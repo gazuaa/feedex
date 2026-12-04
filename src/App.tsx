@@ -1,5 +1,5 @@
 import { isEnglish, t } from './shared/i18n';
-import { Filter, ShieldBan } from 'lucide-react';
+import { Filter, RefreshCw, ShieldBan } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   apiRequest,
@@ -284,6 +284,7 @@ export const App: React.FC = () => {
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const markingAllReadRef = useRef(false);
   const [markReadError, setMarkReadError] = useState<string | null>(null);
+  const [appUpdate, setAppUpdate] = useState<(() => void) | null>(null);
 
   // 맥 앱·탭·홈 화면 앱에서 새 배포를 정기적으로 확인하고 자동 반영한다(appVersion.ts).
   // 바꾸기 직전에 지금 보던 목록과 글, 스크롤 위치를 남긴다.
@@ -314,6 +315,8 @@ export const App: React.FC = () => {
       return !typing && !document.querySelector('dialog[open], [aria-modal="true"], .feedex-desktop-settings[open], .feedex-mobile-settings[open], .feedex-context-menu') && !stateWrites.current.size && !markingAllReadRef.current;
     },
     beforeSwap: () => saveResumePoint(),
+    // 읽는 중이라 새 버전 적용을 미루면 화면 아래에 '새 버전 적용' 버튼을 띄운다.
+    onAvailable: (apply) => setAppUpdate(() => apply),
   }), [saveResumePoint]);
   // 원문에서 뒤로 왔을 때 브라우저가 떠나기 전 화면을 그대로 되살렸으면 남겨 둔 자리는 쓰지 않는다.
   // 남겨 두면 나중에 새로 고칠 때 엉뚱하게 그 자리로 돌아간다.
@@ -2208,6 +2211,18 @@ export const App: React.FC = () => {
       )}
 
       {notice && <div className="feedex-notice" data-native={inNativeApp() || undefined} role="status" aria-live="polite">{notice}</div>}
+
+      {/* 새 버전을 찾았지만 읽는 중이라 미뤘을 때. 누르면 보던 자리를 남기고 바로 새 버전으로 바꾼다. */}
+      {appUpdate && (
+        <button
+          type="button"
+          onClick={() => appUpdate()}
+          className="feedex-app-update fixed left-1/2 z-[60] -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:bottom-12 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/20 hover:bg-emerald-700 cursor-pointer"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {t('새 버전 적용', 'Update now')}
+        </button>
+      )}
 
       {/* 피드 찾기 / 피드 추가 / OPML 창 */}
       <DiscoverModal

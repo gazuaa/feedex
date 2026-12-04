@@ -226,6 +226,20 @@ try {
   assert.deepEqual(fresh.log, { shells: 1, swaps: 0, kept: 0 }, 'typing, a dialog or a pending save postpones the swap');
   fresh.setSwappable(true); await fresh.watch.check();
   assert.deepEqual(fresh.log, { shells: 1, swaps: 1, kept: 1 }, 'the postponed swap happens on the next appearance without asking again, after keeping the place');
+  // 읽는 중이라 미루면 '새 버전 적용' 버튼에 줄 함수를 알리고, 누르면 조용히 기다리지 않고 바로 바꾼다.
+  {
+    const offers = []; let swaps = 0, kept = 0;
+    const button = new AppVersionWatch({ current: '/assets/index-OLD.js', storage: memory(), canSwap: () => false,
+      loadShell: async () => '<script type="module" src="/assets/index-NEW.js"></script>', beforeSwap: () => kept++, reload: () => swaps++, onAvailable: (apply) => offers.push(apply) });
+    await button.check();
+    assert.equal(typeof offers.at(-1), 'function', 'a postponed update offers the button');
+    offers.at(-1)();
+    assert.deepEqual([swaps, kept], [1, 1], 'pressing the button keeps the place and reloads at once');
+    assert.equal(offers.at(-1), null, 'the button goes away once the update starts');
+    const unchanged = []; const none = new AppVersionWatch({ current: '/assets/index-OLD.js', storage: memory(), canSwap: () => false, loadShell: async () => '<script type="module" src="/assets/index-OLD.js"></script>', beforeSwap() {}, reload() {}, onAvailable: (apply) => unchanged.push(apply) });
+    await none.check();
+    assert.deepEqual(unchanged, [], 'no button without a new version');
+  }
   // 새 버전으로 바꾸느라 새로 고쳤다는 표시는 새 페이지가 한 번만 읽는다. 그 페이지는 글 목록을 맨 위에서 시작한다.
   assert.equal(takeAppUpdated(1_000_000 + 2000, fresh.storage), true, 'the next page knows it was reloaded for an update');
   assert.equal(takeAppUpdated(1_000_000 + 2000, fresh.storage), false, 'the update mark is used once');
