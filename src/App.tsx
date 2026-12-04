@@ -28,6 +28,7 @@ import { LoadMoreArticles } from './components/LoadMoreArticles';
 import { ArticleDrawer } from './components/ArticleDrawer';
 import { ArticleShareMenu } from './components/ArticleShareMenu';
 import { XPostPanel, type XPostTarget } from './components/XPostPanel';
+import { XProfilePanel, type XProfileTarget } from './components/XProfilePanel';
 import { ResizableWorkspace } from './components/ResizableWorkspace';
 import { DiscoverModal } from './components/DiscoverModal';
 import { OPML_BROWSER_PANEL } from './client/opmlDownload';
@@ -64,7 +65,7 @@ import { useAutoRefresh } from './client/autoRefresh';
 import { DEFAULT_AUTO_REFRESH_MINUTES } from './shared/preferences';
 import { isXProfileFeed, xProfile } from './shared/xFeed';
 import { listenFrameKeys, SHARE_ARTICLE_EVENT } from './client/frameKeys';
-import type { XQuoteHint } from './client/xPostFrame';
+import { X_PROFILE_EVENT, type XQuoteHint } from './client/xPostFrame';
 import { xFolderIds, parseXPost } from './client/xTimeline';
 import { rememberXAvatars } from './client/xAvatars';
 import { ReaderSync } from './client/readerSync';
@@ -182,6 +183,8 @@ export const App: React.FC = () => {
   const articleCache = useRef(new Map<string, ArticleItem>());
   const [showBlockedArticles, setShowBlockedArticles] = useState(false);
   const [xPostTarget, setXPostTarget] = useState<XPostTarget | null>(null);
+  // 데스크톱 앱에서 X 글의 프로필을 누르면 보던 글 자리에 그 프로필을 띄운다(XProfilePanel).
+  const [xProfileTarget, setXProfileTarget] = useState<XProfileTarget | null>(null);
   const [renameFeed, setRenameFeed] = useState<{ accountId: string; feed: SubscriptionItem } | null>(null);
   const [historyFeed, setHistoryFeed] = useState<{ accountId: string; feed: SubscriptionItem } | null>(null);
   const [builderEditor, setBuilderEditor] = useState<{ accountId: string; id: string } | null>(null);
@@ -273,7 +276,7 @@ export const App: React.FC = () => {
     setDiscoverOpen(false);
   }, () => articleListRef.current?.scrollTop ?? 0, startListAtTop());
   const closeReader = useCallback(() => {
-    setXPostTarget(null);
+    setXPostTarget(null); setXProfileTarget(null);
     setSelectedArticleId(null);
     setTranslateArticleId(null);
   }, []);
@@ -1075,7 +1078,7 @@ export const App: React.FC = () => {
       // 바로 열기 글은 목록에서 누르면 원문 페이지를 연다. 글을 보던 중 이전·다음 글로 옮길 때는 앱 안에서 이어 본다.
       if (openWith === 'default' && (desktopArticleLinks || !selectedArticleId) && opensOriginalFromList(article) && openOriginalDirectly(article, original ?? undefined)) return;
       setTranslateArticleId(openWith === 'translation' ? article.id : null);
-      setXPostTarget(null);
+      setXPostTarget(null); setXProfileTarget(null);
       setSelectedArticleId(article.id);
       if (!article.is_read) {
         handleUpdateArticleState(article, { isRead: true });
@@ -1104,7 +1107,7 @@ export const App: React.FC = () => {
       : matched;
     setXPostTarget({ articleId: article.id, url, quote: quote || null });
   };
-  useEffect(() => { setXPostTarget(null); }, [user?.id, activeScope, activeFeedId, activeFolderId]);
+  useEffect(() => { setXPostTarget(null); setXProfileTarget(null); }, [user?.id, activeScope, activeFeedId, activeFolderId]);
 
   const handleToggleRead = useCallback(
     (article: ArticleItem, e?: React.MouseEvent) => {
@@ -1654,10 +1657,21 @@ export const App: React.FC = () => {
     setNotice(await copyText(url) ? t('링크를 복사했어요.', "Link copied.") : t('링크를 복사하지 못했어요. 원문을 열어 주소를 복사해 주세요.', "Could not copy the link. Open the original to copy its address."));
   }, []);
 
+  // 데스크톱 앱에서 X 글의 프로필을 누르면(xPostFrame) 보던 글 자리에 앱이 그 프로필을 띄운다.
+  const selectedArticleIdRef = useRef(selectedArticleId); selectedArticleIdRef.current = selectedArticleId;
+  useEffect(() => {
+    const open = (event: Event) => {
+      const url = (event as CustomEvent<string>).detail, articleId = selectedArticleIdRef.current;
+      if (typeof url === 'string' && articleId) setXProfileTarget({ articleId, url });
+    };
+    window.addEventListener(X_PROFILE_EVENT, open);
+    return () => window.removeEventListener(X_PROFILE_EVENT, open);
+  }, []);
+
   // 글 사본(sandbox 프레임) 안에서 누른 단축키도 아래 처리로 받는다.
   useEffect(() => listenFrameKeys(), []);
 
-  // 전체 키보드 단축키 (↑/↓/M/S/⇧S/R/A/Q/W/C/O/ESC)
+  // 전체 키보드 단축키 (↑/↓/M/S/H/R/A/Q/W/C/O/ESC)
   useEffect(() => {
     if (!user || markReadTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1709,8 +1723,8 @@ export const App: React.FC = () => {
       } else if (key === 'm' && selectedArticle) {
         e.preventDefault();
         handleToggleRead(selectedArticle);
-      } else if (key === 's' && e.shiftKey && selectedArticle) {
-        // ⇧S: 글 공유 창 열기
+      } else if (key === 'h' && selectedArticle) {
+        // H: 글 공유 창 열기
         e.preventDefault();
         window.dispatchEvent(new Event(SHARE_ARTICLE_EVENT));
       } else if (key === 's' && selectedArticle) {
@@ -1984,8 +1998,8 @@ export const App: React.FC = () => {
           </>
         }
         reader={
-          <ErrorBoundary fallbackTitle={t("본문을 표시하는 중 오류가 발생했습니다", "Could not display the article")} onReset={() => { setXPostTarget(null); setSelectedArticleId(null); }}>
-            {xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} isDark={isDark} /> : <ArticleDrawer
+          <ErrorBoundary fallbackTitle={t("본문을 표시하는 중 오류가 발생했습니다", "Could not display the article")} onReset={() => { setXPostTarget(null); setXProfileTarget(null); setSelectedArticleId(null); }}>
+            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} target={xProfileTarget} onBack={() => setXProfileTarget(null)} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} isDark={isDark} /> : <ArticleDrawer
               key={selectedArticle?.id || 'empty-reader'}
               article={selectedArticle}
               resources={articleResources}
@@ -2042,7 +2056,7 @@ export const App: React.FC = () => {
                 <strong className="text-slate-400">C</strong>{t("링크 복사", "Copy link")}
               </span>
               <span>
-                <strong className="text-slate-400">⇧S</strong>{t("글 공유", "Share article")}
+                <strong className="text-slate-400">H</strong>{t("글 공유", "Share article")}
               </span>
               <span>
                 <strong className="text-slate-400">O</strong>{t("원문 열기", "Open original")}

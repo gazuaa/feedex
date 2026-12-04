@@ -70,8 +70,9 @@ try {
       const press = frameWindow();
       assert.equal(press('m', 'KeyM').count, 1, '사본이 두 번 들어가도 한 번만 넘긴다.');
       assert.equal(press('ㅡ', 'KeyM').count, 1, '한글 자판에서도 키 자리로 넘긴다.');
-      const share = press('S', 'KeyS', { shiftKey: true }); assert.equal(share.count, 1); assert.equal(share.key.shiftKey, true);
-      assert.equal(press('M', 'KeyM', { shiftKey: true }).count, 0);
+      assert.equal(press('h', 'KeyH').count, 1, '공유 단축키 H도 넘긴다.');
+      assert.equal(press('ㅗ', 'KeyH').count, 1);
+      assert.equal(press('S', 'KeyS', { shiftKey: true }).count, 0);
       assert.equal(press('ArrowDown', 'ArrowDown').prevented, true);
       assert.equal(press('1', 'Digit1', { metaKey: true }).count, 1);
       for (const [key, code, extra] of [[' ', 'Space', {}], ['PageDown', 'PageDown', {}], ['c', 'KeyC', { metaKey: true }], ['x', 'KeyX', {}], ['m', 'KeyM', { input: true }]]) {
@@ -83,12 +84,12 @@ try {
       const copy = {}; const site = {}; const dispatched = []; let listen;
       const win = { document: { querySelectorAll: (sel) => sel === 'iframe[srcdoc]' ? [{ contentWindow: copy }] : [] }, addEventListener: (type, fn) => { listen = fn; }, removeEventListener() {}, dispatchEvent: (event) => dispatched.push(event) };
       listenFrameKeys(win);
-      listen({ source: copy, data: { sfeedKey: { key: 'S', code: 'KeyS', shiftKey: true } } });
+      listen({ source: copy, data: { sfeedKey: { key: 'h', code: 'KeyH' } } });
       listen({ source: site, data: { sfeedKey: { key: 'a', code: 'KeyA' } } });
       listen({ source: copy, data: { sfeedKey: { key: 1 } } });
       if (hadKeyboardEvent) globalThis.KeyboardEvent = SavedKeyboardEvent; else delete globalThis.KeyboardEvent;
       assert.equal(dispatched.length, 1, '사이트를 그대로 띄운 프레임의 단축키 메시지는 받지 않는다.');
-      assert.deepEqual([dispatched[0].type, dispatched[0].key, dispatched[0].code, dispatched[0].shiftKey, dispatched[0].metaKey], ['keydown', 'S', 'KeyS', true, false]);
+      assert.deepEqual([dispatched[0].type, dispatched[0].key, dispatched[0].code, dispatched[0].shiftKey, dispatched[0].metaKey], ['keydown', 'h', 'KeyH', false, false]);
     }
     // 공유 메뉴 편집: 저장한 순서대로, 저장한 적 없는 항목은 원래 순서로 뒤에. 새 AI 항목은 처음엔 숨긴다.
     const { orderShareItems, readShareMenu, saveShareMenu } = await vite.ssrLoadModule('/src/client/shareMenu.ts');

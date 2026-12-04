@@ -1075,7 +1075,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               <Link2 className="w-4 h-4" />
             </button>
 
-            <button type="button" aria-label={t('글 공유', 'Share article')} title={t('글 공유 (단축키: ⇧S)', 'Share article (shortcut: ⇧S)')} aria-expanded={shareDialogOpen} aria-haspopup="dialog" onClick={openShare}
+            <button type="button" aria-label={t('글 공유', 'Share article')} title={t('글 공유 (단축키: H)', 'Share article (shortcut: H)')} aria-expanded={shareDialogOpen} aria-haspopup="dialog" onClick={openShare}
               className={`feedex-reader-icon ${isDark ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
               <Share2 className="w-4 h-4" />
             </button>
