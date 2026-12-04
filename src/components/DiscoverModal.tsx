@@ -38,6 +38,8 @@ const ALL_CATEGORIES = '__all__';
 interface DiscoverModalProps {
   isOpen: boolean;
   initialTab: 'curated' | 'opml' | 'x';
+  /** 창을 열 때 검색칸에 넣어 둘 값(예: X 글에서 누른 @계정) */
+  initialQuery?: string;
   onClose: () => void;
   curatedFeeds: CuratedFeedItem[];
   folders: FolderItem[];
@@ -49,6 +51,7 @@ interface DiscoverModalProps {
 export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   isOpen,
   initialTab,
+  initialQuery = '',
   onClose,
   curatedFeeds,
   folders,
@@ -87,13 +90,13 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     setTab(initialTab);
     setFeedback(null);
     setPreviewFeed(null);
-    setQuery('');
+    setQuery(initialTab === 'curated' ? initialQuery : '');
     setUrlPreview(null);
     setPreviewError(null);
     setSubscribeTarget(null);
     setBuilderOpen(false);
     setUrlFeedOpen(false);
-  }, [initialTab, isOpen]);
+  }, [initialTab, initialQuery, isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) setOpmlExporting(false);

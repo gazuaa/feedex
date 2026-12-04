@@ -2,7 +2,7 @@ import { t } from '../shared/i18n';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import hlsUrl from 'hls.js/dist/hls.light.min.js?url';
 import playerUrl from './xFramePlayer.js?url';
-import { isXStatusUrl } from '../shared/xFeed';
+import { isXStatusUrl, xProfile } from '../shared/xFeed';
 import { isXArticleUrl, openInApp, xArticleCardTarget } from './share';
 import { opensOriginalSeparately } from './originalWindow';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
@@ -92,7 +92,7 @@ export function xFrameTools(html: string): string {
   if (!html.includes(X_THREAD_MARK)) return yt;
   const asset = (path: string) => escape(new URL(path, location.origin).href);
   // srcdoc 프레임은 바깥 iframe의 referrerPolicy만으로 내부 영상 요청의 Referer를 없애지 못한다.
-  return `<meta name="referrer" content="no-referrer"><script nonce="sfeed-scroll">addEventListener('error',e=>{if(e.target?.tagName==='IMG')e.target.style.visibility='hidden'},true);addEventListener('click',e=>{if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;const p=e.target.closest('a.photo:not(.video)');if(p){e.preventDefault();const box=p.closest('.media,.quote,article')||document,all=[...box.querySelectorAll('a.photo:not(.video)')],urls=all.map(x=>x.href||x.querySelector('img')?.src||'').filter(Boolean);if(urls.length)parent.postMessage({sfeedXPhotos:{urls,index:Math.max(0,all.indexOf(p))}},'*');return}const a=e.target.closest('a[href]');if(!a||a.hasAttribute('data-x-external'))return;if(/^https?:\\/\\/(?:www\\.|mobile\\.)?(?:x|twitter)\\.com\\/(?:i|[a-z\\d_]{1,15})\\/articles?\\/\\d+/i.test(a.href)){e.preventDefault();parent.postMessage({sfeedXArticle:a.href,card:a.matches('a.card')},'*');return}const m=/^https?:\\/\\/(?:(?:www\\.|mobile\\.)?(?:twitter\\.com|x\\.com)|[^/]+)\\/([a-z\\d_]{1,15})\\/status\\/(\\d{1,20})(?:[/?#]|$)/i.exec(a.href);if(m){e.preventDefault();const u='https://x.com/'+m[1]+'/status/'+m[2];const q=a.closest('.quote');const t=q?.querySelector('.text')?.innerText?.trim()||'';const n=q?.querySelector('.who b')?.innerText?.trim()||'';const h=(q?.querySelector('.who span')?.innerText?.trim()||'').replace(/^@/,'');parent.postMessage({sfeedXPost:u,quoteText:t,quoteName:n,quoteHandle:h},'*')}})</script>`
+  return `<meta name="referrer" content="no-referrer"><script nonce="sfeed-scroll">addEventListener('error',e=>{if(e.target?.tagName==='IMG')e.target.style.visibility='hidden'},true);addEventListener('click',e=>{if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;const p=e.target.closest('a.photo:not(.video)');if(p){e.preventDefault();const box=p.closest('.media,.quote,article')||document,all=[...box.querySelectorAll('a.photo:not(.video)')],urls=all.map(x=>x.href||x.querySelector('img')?.src||'').filter(Boolean);if(urls.length)parent.postMessage({sfeedXPhotos:{urls,index:Math.max(0,all.indexOf(p))}},'*');return}const a=e.target.closest('a[href]');if(!a||a.hasAttribute('data-x-external'))return;if(/^https?:\\/\\/(?:www\\.|mobile\\.)?(?:x|twitter)\\.com\\/(?:i|[a-z\\d_]{1,15})\\/articles?\\/\\d+/i.test(a.href)){e.preventDefault();parent.postMessage({sfeedXArticle:a.href,card:a.matches('a.card')},'*');return}if(/^https?:\\/\\/(?:www\\.|mobile\\.)?(?:x|twitter)\\.com\\/[a-z\\d_]{1,15}\\/?(?:[?#]|$)/i.test(a.href)){e.preventDefault();parent.postMessage({sfeedXProfile:a.href},'*');return}const m=/^https?:\\/\\/(?:(?:www\\.|mobile\\.)?(?:twitter\\.com|x\\.com)|[^/]+)\\/([a-z\\d_]{1,15})\\/status\\/(\\d{1,20})(?:[/?#]|$)/i.exec(a.href);if(m){e.preventDefault();const u='https://x.com/'+m[1]+'/status/'+m[2];const q=a.closest('.quote');const t=q?.querySelector('.text')?.innerText?.trim()||'';const n=q?.querySelector('.who b')?.innerText?.trim()||'';const h=(q?.querySelector('.who span')?.innerText?.trim()||'').replace(/^@/,'');parent.postMessage({sfeedXPost:u,quoteText:t,quoteName:n,quoteHandle:h},'*')}})</script>`
     + X_MEDIA_LAYOUT + X_THREAD_START_SCRIPT
     + (html.includes('data-hls-src=') ? `<script nonce="sfeed-scroll" defer src="${asset(playerUrl)}" data-hls="${asset(hlsUrl)}"></script>` : '')
     + yt;
@@ -361,6 +361,10 @@ export function openPhotoViewer(rawUrls: string[], startIndex = 0) {
   return () => { if (mobile) { if (!closing && !closed) { closing = true; releaseHistory(); } } else close(); };
 }
 
+/** 프레임 안 X 프로필 링크를 눌렀을 때 앱 전체에 알리는 이벤트 */
+export const X_PROFILE_EVENT = 'feedex:x-profile';
+export interface XProfileRequest { username: string; url: string }
+
 export interface XQuoteHint {
   text: string;
   name?: string;
@@ -383,6 +387,14 @@ export function useXPostFrame(frame: RefObject<HTMLIFrameElement | null>, onOpen
       if (typeof article === 'string' && isXArticleUrl(article)) {
         const target = (event.data?.card === true && xArticleCardTarget(article)) || article.replace(/^http:/i, 'https:');
         openInApp(target, opensOriginalSeparately());
+        return;
+      }
+      // 작성자·멘션 프로필은 x.com 대신 FeedEx 안에서 연다. 앱(App)이 구독한 계정이면 그 피드를, 아니면 구독 미리보기를 띄운다.
+      const profile = event.data?.sfeedXProfile;
+      if (typeof profile === 'string') {
+        const account = xProfile(profile);
+        if (account) window.dispatchEvent(new CustomEvent<XProfileRequest>(X_PROFILE_EVENT, { detail: account }));
+        else openInApp(profile.replace(/^http:/i, 'https:'), opensOriginalSeparately());
         return;
       }
       const url = event.data?.sfeedXPost;

@@ -393,6 +393,32 @@ try {
     const withQuoteCard = await fetchXThread('https://x.com/sama/status/2111130577789493706', '<p>Very happy to see this from Nick!</p><hr/><blockquote><b>Nick (@nickcammarata)</b><p><a href="https://already-clean.goodfire.com/"><img src="https://pbs.twimg.com/card_img/2115826775871668224/FxVmcikG?format=jpg&amp;name=800x419" /></a></p></blockquote>');
     assert.match(withQuoteCard.html, /<div class="quote">[\s\S]*<a class="photo" href="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"><img src="https:\/\/pbs\.twimg\.com\/card_img\/2115826775871668224\/FxVmcikG\?format=jpg&amp;name=800x419"/, '미러 글 페이지에서 빠진 인용 글 카드 이미지는 RSS 본문에서 채운다.');
     const { fullXPhotoUrl } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
+    // 작성자·멘션 프로필을 누르면 x.com 대신 앱에 알린다(앱이 구독한 피드나 구독 미리보기를 연다).
+    {
+      const { xFrameTools } = await vite.ssrLoadModule('/src/client/xPostFrame.ts');
+      const { X_THREAD_MARK: mark } = await vite.ssrLoadModule('/src/shared/xThreadStyle.ts');
+      const hadLocation = 'location' in globalThis; const savedLocation = globalThis.location;
+      globalThis.location = { origin: 'https://feedex.test' };
+      const tools = xFrameTools(`${mark}<main></main>`);
+      if (hadLocation) globalThis.location = savedLocation; else delete globalThis.location;
+      const clickScript = [...tools.matchAll(/<script nonce="sfeed-scroll">([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((code) => code.includes("addEventListener('click'"));
+      assert.ok(clickScript, '프레임 클릭 스크립트가 있다.');
+      const click = (href, extra = {}) => {
+        const handlers = {}; const sent = []; let prevented = false;
+        new Function('addEventListener', 'parent', clickScript)((type, fn) => { handlers[type] = fn; }, { postMessage: (data) => sent.push(data) });
+        const anchor = { href, hasAttribute: (name) => Boolean(extra[name]), matches: () => false, closest: (sel) => sel === 'a[href]' ? anchor : null };
+        handlers.click({ button: 0, target: { closest: (sel) => sel === 'a[href]' ? anchor : null }, preventDefault: () => { prevented = true; } });
+        return { sent, prevented };
+      };
+      const avatar = click('https://x.com/eastdakota');
+      assert.equal(avatar.prevented, true, '프로필 링크는 x.com으로 가지 않는다.');
+      assert.deepEqual(avatar.sent, [{ sfeedXProfile: 'https://x.com/eastdakota' }]);
+      assert.deepEqual(click('https://twitter.com/Gemini/').sent, [{ sfeedXProfile: 'https://twitter.com/Gemini/' }]);
+      const post = click('https://x.com/eastdakota/status/123');
+      assert.equal(post.sent[0]?.sfeedXPost, 'https://x.com/eastdakota/status/123', '글 링크는 그대로 글을 연다.');
+      assert.deepEqual(click('https://x.com/eastdakota', { 'data-x-external': true }).sent, [], 'X에서 열기 링크는 가로채지 않는다.');
+      assert.deepEqual(click('https://example.com/eastdakota').sent, [], '다른 사이트 링크는 가로채지 않는다.');
+    }
     assert.equal(fullXPhotoUrl('https://pbs.twimg.com/media/photo.jpg?name=small'), 'https://pbs.twimg.com/media/photo.jpg?name=large');
     assert.equal(fullXPhotoUrl('https://pbs.twimg.com/card_img/2115/FxV?format=jpg&name=800x419'), 'https://pbs.twimg.com/card_img/2115/FxV?format=jpg&name=800x419');
     pageMode = 'card-refresh';
