@@ -6,6 +6,11 @@ import type { D1DatabaseLike } from './types';
 import { describeError, describeResponse, NOT_A_FEED, recordMirror } from './xMirrorHealth';
 
 export const providers = ['https://nitter.mie.foundation', 'https://ruf.st'];
+/**
+ * X 글 페이지(글·댓글 사본, 아티클)를 받는 미러. RSS 미러 가운데 ruf.st는 글 페이지에 늘 봇 확인 화면을 줘서
+ * 글 페이지를 mie 한 곳에만 기대고 있었다. nitterts는 RSS를 끈 TypeScript 포트라 RSS에는 쓰지 않고 글 페이지만 받는다.
+ */
+export const pageProviders = ['https://nitter.mie.foundation', 'https://nitterts.pages.dev', 'https://ruf.st'];
 // 주소를 옮긴 미러. 옛 주소는 301로 새 주소를 알려 주는데, 요청은 주소 이동을 따라가지 않으므로 그동안 이 미러를
 // 쓰지 못했다. 옛 주소로 기억해 둔 다음 쪽 위치(x_backfill)도 새 주소에서 이어 받는다.
 const MOVED_PROVIDERS: Record<string, string> = { 'https://nitter.mizuki.st': 'https://ruf.st' };

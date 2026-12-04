@@ -2,7 +2,7 @@ import type { D1DatabaseLike, Env } from './types';
 import { parseHTML } from 'linkedom';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { xVideoHtml } from '../shared/xMedia';
-import { originalUrl, providers, readFeed, restProvider, restingUntil } from './xFeed';
+import { originalUrl, pageProviders, readFeed, restProvider, restingUntil } from './xFeed';
 import { xStatusTime } from '../shared/xFeed';
 import { xThreadAuthorLink, X_THREAD_MARK, X_THREAD_STYLE, X_VIDEO_STYLE } from '../shared/xThreadStyle';
 import { lang, t } from '../shared/i18n';
@@ -111,7 +111,7 @@ async function fetchXCardImage(url: string, db?: D1DatabaseLike): Promise<string
   const match = STATUS.exec(url);
   if (!match) return null;
   const [, username, id] = match;
-  for (const provider of providers) {
+  for (const provider of pageProviders) {
     if (await restingUntil(provider, db) || (pageless.get(provider) || 0) > Date.now()) continue;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -161,7 +161,7 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
     return now - at < X_PAGE_MISS_MS ? at : 0;
   };
   // 최근에 글 페이지를 주지 못한 미러는 뒤로 미룬다. 둘 다 그랬으면 더 오래전에 실패한 쪽부터 본다.
-  const order = [...providers].sort((a, b) => missedAt(a) - missedAt(b));
+  const order = [...pageProviders].sort((a, b) => missedAt(a) - missedAt(b));
   const failures: string[] = [];
   const missed = (provider: string, reason: string) => { pageMissed.set(provider, Date.now()); failures.push(`${new URL(provider).host} ${reason}`); };
   for (const provider of order) {
@@ -196,7 +196,7 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
       }
       // 이 글이 X 아티클이면 미러의 아티클 페이지에서 본문을 받아 카드 대신 펼친다. 못 받으면 카드로 둔다.
       const articleCard = [...main.querySelectorAll('.article-card .card-container')].find((node) => !node.matches('.quote *'));
-      const articlePage = /\/i\/article\/(\d{1,20})/.exec(articleCard?.getAttribute('href') || '')?.[1] === id ? await fetchXArticlePage(provider, id) : null;
+      const articlePage = /\/i\/article\/(\d{1,20})/.exec(articleCard?.getAttribute('href') || '')?.[1] === id ? await fetchXArticle(provider, id, db) : null;
       const result = { html: threadDocument(page, main, provider, url, feedHtml, parent, articlePage), url, thread: true as const };
       // 답글인데 원글이 없으면 그 미러가 대화를 불러오지 못한 것이다. 다른 미러를 한 번 더 보고, 그래도 없으면 원글 없이 보여 준다.
       pageMissed.delete(provider);
@@ -214,7 +214,17 @@ export async function fetchXThread(url: string, feedHtml?: string | null, db?: D
   throw new Error('X 글 페이지를 받지 못했습니다.');
 }
 
-/** 미러의 X 아티클 페이지(/i/article/글 번호). 글 페이지를 준 미러에 묻는다. 못 받으면 null. */
+/** X 아티클 페이지. 글을 준 미러에 먼저 묻고, 아티클 페이지가 없는 미러(nitterts)면 다른 글 페이지 미러에 묻는다. */
+async function fetchXArticle(first: string, id: string, db?: D1DatabaseLike): Promise<Element | null> {
+  for (const provider of [first, ...pageProviders.filter((item) => item !== first)]) {
+    if (provider !== first && (await restingUntil(provider, db) || (pageless.get(provider) || 0) > Date.now())) continue;
+    const page = await fetchXArticlePage(provider, id);
+    if (page) return page;
+  }
+  return null;
+}
+
+/** 미러의 X 아티클 페이지(/i/article/글 번호). 못 받으면 null. */
 async function fetchXArticlePage(provider: string, id: string): Promise<Element | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
@@ -281,7 +291,8 @@ export function xThreadSummaryPosts(html: string) {
 }
 
 function threadDocument(document: Element, main: Element, provider: string, statusUrl: string, feedHtml: string | null | undefined, parent: ParentState, articlePage: Element | null = null): string {
-  const hosts = new Set([new URL(provider).hostname]);
+  // 아티클은 다른 미러에서 받을 수 있어, 글 페이지 미러 주소는 모두 X 주소로 바꾼다.
+  const hosts = new Set([provider, ...pageProviders].map((item) => new URL(item).hostname));
   const link = (value: string | null) => {
     if (!value) return null;
     const mapped = originalUrl(value.replace(/#m$/, ''), provider, hosts).replace(/#m$/, '');

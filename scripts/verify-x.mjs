@@ -181,7 +181,9 @@ try {
       if (url.searchParams.has('pagination_token')) return Response.json({ data: [{ id: '3', username: 'third', name: 'Third' }], meta: { result_count: 1 } });
       return Response.json({ data: [{ id: '1', username: 'NASA', name: 'NASA', protected: false, profile_image_url: 'https://pbs.twimg.com/a.jpg' }, { id: '2', username: 'private', name: 'Private', protected: true }], meta: { next_token: '0123456789abcdef' } });
     }
-    assert.ok(['nitter.mie.foundation', 'ruf.st'].includes(url.hostname));
+    // nitterts는 글 페이지만 받는다(RSS를 끈 미러).
+    assert.ok(['nitter.mie.foundation', 'ruf.st', 'nitterts.pages.dev'].includes(url.hostname));
+    if (url.hostname === 'nitterts.pages.dev') assert.ok(/\/(status|article)\//.test(url.pathname), 'nitterts에는 글 페이지만 묻는다.');
     // 계정 페이지(프로필 칸). 공개 피드와 따로 센다.
     if (/^\/[a-z\d_]{1,15}$/i.test(url.pathname)) {
       profileCalls.push(url.href);
@@ -203,7 +205,7 @@ try {
       if (pageMode === 'down') return new Response('', { status: 503 });
       if (pageMode === 'mie-down' && url.hostname === 'nitter.mie.foundation') return new Response('', { status: 503 });
       // 답글 글 페이지: orphan은 두 미러 모두 원글을 못 불러오고, orphan-one은 첫 미러만 못 불러온다.
-      if (pageMode === 'orphan' || pageMode === 'orphan-one') return new Response(replyPage(pageMode === 'orphan-one' && url.hostname === 'ruf.st'));
+      if (pageMode === 'orphan' || pageMode === 'orphan-one') return new Response(replyPage(pageMode === 'orphan-one' && url.hostname !== 'nitter.mie.foundation'));
       if (pageMode === 'unavailable-parent') return new Response(replyPage(false).replace('<div id="m" class="main-tweet">', '<div class="before-tweet"><div class="timeline-item unavailable"><a class="unavailable-box" href="/parent/status/100">Unavailable</a></div></div><div id="m" class="main-tweet">'));
       if (pageMode === 'profile-mention') return new Response(replyPage(false).replace('href="/parent">@parent</a></div><div class="tweet-content media-body">', 'href="/Gemini">@Gemini</a></div><div class="tweet-content media-body"><a href="/Gemini">@Gemini</a> '));
       if (pageMode === 'quote-article') return new Response(statusPage(url.pathname.split('/')[1]).replace(/<div class="quote-text">[\s\S]*?<\/div>/, ''));
@@ -391,13 +393,13 @@ try {
   assert.equal(pageCalls(), pagesBefore + 2);
   pagesBefore = pageCalls();
   await fetchXThread('https://x.com/nasa/status/2000000000000000005');
-  assert.deepEqual(rssCalls.slice(-1).map(({ url }) => url.hostname), ['ruf.st']);
+  assert.deepEqual(rssCalls.slice(-1).map(({ url }) => url.hostname), ['nitterts.pages.dev']);
   assert.equal(pageCalls(), pagesBefore + 1, '봇 확인을 건 경로의 글 페이지는 다시 부르지 않는다.');
   pageMode = 'missing';
   // 받지 못하면 미러마다 이유를 Workers 로그에 남긴다.
   const warned = [], quietWarn = console.warn; console.warn = (message) => warned.push(String(message));
   try { await assert.rejects(fetchXThread('https://x.com/nasa/status/2000000000000000006')); } finally { console.warn = quietWarn; }
-  assert.deepEqual(warned, ['X 글 페이지 실패: nasa/2000000000000000006 — ruf.st 글 없음 안내, nitter.mie.foundation 봇 확인으로 건너뜀']);
+  assert.deepEqual(warned, ['X 글 페이지 실패: nasa/2000000000000000006 — nitterts.pages.dev 글 없음 안내, ruf.st 글 없음 안내, nitter.mie.foundation 봇 확인으로 건너뜀']);
   pageMode = 'ok'; pagesBefore = pageCalls();
   await fetchXThread('https://x.com/nasa/status/2000000000000000007');
   assert.equal(pageCalls(), pagesBefore + 1, '지워진 글 안내는 그 경로를 쉬게 하지 않는다.');
@@ -510,7 +512,7 @@ try {
     pagesBefore = pageCalls();
     await fetchXThread('https://x.com/nasa/status/2000000000000000014');
     assert.equal(pageCalls(), pagesBefore + 1, 'the mirror that just failed is not asked first');
-    assert.deepEqual(rssCalls.slice(-1).map(({ url }) => url.hostname), ['ruf.st']);
+    assert.deepEqual(rssCalls.slice(-1).map(({ url }) => url.hostname), ['nitterts.pages.dev']);
     const missNow = Date.now; Date.now = () => missNow() + 11 * 60_000;
     try {
       pageMode = 'ok'; pagesBefore = pageCalls();
