@@ -1,3 +1,4 @@
+import { formatSrcset, parseSrcset } from './srcset';
 interface ImageNode {
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
@@ -15,10 +16,7 @@ function resolve(value: string, base?: string) {
   if (!base) return value;
   try { return new URL(value, base).href; } catch { return value; }
 }
-const resolveSet = (set: string, base?: string) => set.split(',').map((candidate) => {
-  const [url, ...descriptor] = candidate.trim().split(/\s+/);
-  return [resolve(url, base), ...descriptor].join(' ');
-}).join(', ');
+const resolveSet = (set: string, base?: string) => formatSrcset(parseSrcset(set).map(({ url, descriptor }) => ({ url: resolve(url, base), descriptor })));
 
 const first = (node: ImageNode, names: string[], usable: (value: string) => boolean) =>
   names.map((name) => node.getAttribute(name)?.trim() ?? '').find((value) => value && usable(value));

@@ -1,3 +1,4 @@
+import { parseSrcset } from './srcset';
 import { t } from './i18n';
 // RSS 만들기 도구의 클릭으로 고르기. 사람이 페이지의 정적 사본에서 기사 제목을 누르면
 // 비슷한 카드를 찾아 선택자로 저장한다. extractPicked()는 서버(linkedom)와 샌드박스
@@ -74,7 +75,7 @@ export function extractPicked(root: ParentNode, selection: PickSelection, baseUr
   const imageSource = (img: Element) => {
     for (const name of ['data-src', 'data-lazy-src', 'data-original', 'src', 'srcset', 'data-srcset']) {
       const value = attr(img, name);
-      const first = value && (name.endsWith('srcset') ? value.split(',')[0].trim().split(/\s+/)[0] : value);
+      const first = value && (name.endsWith('srcset') ? parseSrcset(value)[0]?.url : value);
       const url = absolute(first);
       if (url) return url;
     }

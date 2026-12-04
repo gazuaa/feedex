@@ -1,3 +1,4 @@
+import { parseSrcset } from './srcset';
 import { youtubeEmbedSrc, youtubeStartSeconds, youtubeVideoId } from './youtubeEmbed';
 import { t } from './i18n';
 
@@ -44,10 +45,9 @@ export function articleAttribute(tag: string, name: string, value: string, base?
     return safeUrl(value, base);
   }
   if (name === 'srcset' || lazySet.includes(name)) {
-    const choices = value.split(',').flatMap(choice => {
-      const [raw, descriptor, ...rest] = choice.trim().split(/\s+/);
+    const choices = parseSrcset(value).flatMap(({ url: raw, descriptor }) => {
       const url = safeUrl(raw, base);
-      if (!url || rest.length || (descriptor && !/^(?:\d+w|\d+(?:\.\d+)?x)$/.test(descriptor))) return [];
+      if (!url || (descriptor && !/^(?:\d+w|\d+(?:\.\d+)?x)$/.test(descriptor))) return [];
       return [descriptor ? `${url} ${descriptor}` : url];
     });
     return choices.length ? choices.join(', ') : null;

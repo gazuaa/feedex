@@ -1,3 +1,4 @@
+import { formatSrcset, parseSrcset } from '../shared/srcset';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Env } from './types';
 import { publicPageUrl } from './rssBuilder';
@@ -58,7 +59,7 @@ export function proxyPageAssets(document: Root, pageUrl: string, proxy: AssetPro
   }
   for (const node of nodes('img[srcset], source[srcset]')) {
     const value = node.getAttribute('srcset') || '';
-    node.setAttribute('srcset', value.split(',').map((part) => { const [url, ...size] = part.trim().split(/\s+/); return [swap(url) || url, ...size].join(' '); }).join(', '));
+    node.setAttribute('srcset', formatSrcset(parseSrcset(value).map(({ url, descriptor }) => ({ url: swap(url) || url, descriptor }))));
   }
   for (const node of nodes('[style]')) { const style = node.getAttribute('style') || ''; if (/url\(/i.test(style)) node.setAttribute('style', proxyCssUrls(style, pageUrl, proxy)); }
   for (const node of nodes('style')) { if (/url\(|@import/i.test(node.textContent || '')) node.textContent = proxyCssUrls(node.textContent || '', pageUrl, proxy); }
