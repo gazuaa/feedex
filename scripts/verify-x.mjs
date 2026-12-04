@@ -497,6 +497,17 @@ try {
       assert.equal(post.sent[0]?.sfeedXPost, 'https://x.com/eastdakota/status/123', '글 링크는 그대로 글을 연다.');
       assert.deepEqual(click('https://x.com/eastdakota', { 'data-x-external': true }).sent, [], 'X에서 열기 링크는 가로채지 않는다.');
       assert.deepEqual(click('https://example.com/eastdakota').sent, [], '다른 사이트 링크는 가로채지 않는다.');
+      // 아티클 카드는 카드를 단 글의 글쓴이를 함께 넘긴다(불러오는 동안 "@i"가 아니라 글쓴이를 보여 준다).
+      {
+        const handlers = {}; const sent = [];
+        new Function('addEventListener', 'parent', clickScript)((type, fn) => { handlers[type] = fn; }, { postMessage: (data) => sent.push(data) });
+        const node = (text) => ({ innerText: text });
+        const who = { querySelector: (sel) => sel === 'b' ? node('ceteris') : sel === 'span' ? node('@ceterispar1bus') : null };
+        const post = { querySelector: (sel) => sel === '.body > .who' ? who : null };
+        const anchor = { href: 'https://x.com/i/article/2128643585834729945', hasAttribute: () => false, matches: (sel) => sel === 'a.card', querySelector: (sel) => sel === 'strong' ? node('Choose Your Fighter') : null, closest: (sel) => sel === 'a[href]' ? anchor : sel === 'article.post' ? post : null };
+        handlers.click({ button: 0, target: { closest: (sel) => sel === 'a[href]' ? anchor : null }, preventDefault() {} });
+        assert.deepEqual(sent, [{ sfeedXArticle: 'https://x.com/i/article/2128643585834729945', card: true, quoteText: 'Choose Your Fighter', quoteName: 'ceteris', quoteHandle: 'ceterispar1bus' }]);
+      }
     }
     assert.equal(fullXPhotoUrl('https://pbs.twimg.com/media/photo.jpg?name=small'), 'https://pbs.twimg.com/media/photo.jpg?name=large');
     assert.equal(fullXPhotoUrl('https://pbs.twimg.com/card_img/2115/FxV?format=jpg&name=800x419'), 'https://pbs.twimg.com/card_img/2115/FxV?format=jpg&name=800x419');
