@@ -140,19 +140,25 @@ try{
     };
     await act(async () => { root.render(React.createElement(XPostPanel, { accountId: props.accountId, source: reply, target: { articleId: reply.id, url: quotedUrl }, onBack() {}, isDark: false })); });
     const doc = () => [...window.document.querySelectorAll('iframe')].map(frame => frame.getAttribute('srcdoc') ?? frame.getAttribute('srcDoc') ?? '').join('');
+    // 번역과 요약은 머리의 '번역 및 AI 요약' 버튼을 눌러 연 메뉴에서 고른다.
+    const pick = async (selector) => {
+      assert.equal(window.document.querySelector(selector), null, '메뉴를 열기 전에는 번역·요약 항목이 보이지 않는다');
+      await act(async () => { window.document.querySelector('button[aria-label="번역 및 AI 요약"]').click(); });
+      await act(async () => { window.document.querySelector(selector).click(); });
+    };
     assert.match(doc(), /引用原文/);
-    await act(async () => { window.document.querySelector('button[aria-label="번역"]').click(); });
+    await pick('button[aria-label="번역"]');
     assert.match(doc(), /인용글 본문 번역/);
-    await act(async () => { window.document.querySelector('button[aria-label="원문 보기"]').click(); });
+    await pick('button[aria-label="원문 보기"]');
     assert.match(doc(), /引用原文/);
-    await act(async () => { window.document.querySelector('button[aria-label="번역"]').click(); });
+    await pick('button[aria-label="번역"]');
     assert.equal(quoteTranslations, 1, '같은 인용글은 원문으로 돌아갔다가 번역을 다시 켜도 재요청하지 않는다.');
-    await act(async () => { window.document.querySelector('button[aria-label="요약"]').click(); });
+    await pick('button[aria-label="요약"]');
     assert.match(window.document.querySelector('.feedex-web-summary').textContent, /열린 인용글의 요약/);
     assert.match(doc(), /인용글 본문 번역/);
-    await act(async () => { window.document.querySelector('header button[aria-label="요약 닫기"]').click(); });
+    await pick('header button[aria-label="요약 닫기"]');
     assert.equal(window.document.querySelector('.feedex-web-summary'), null);
-    await act(async () => { window.document.querySelector('button[aria-label="요약"]').click(); });
+    await pick('button[aria-label="요약"]');
     assert.equal(quoteSummaries, 1, '같은 글의 요약을 다시 펼칠 때 이미 받은 내용을 쓴다.');
   } finally { globalThis.fetch = originalFetch; }
   console.log('PASS: real reader preview-to-ready frame replacement that keeps the same preview frame until the saved copy loads, cached A/B/A reopening and no duplicate copy requests.');

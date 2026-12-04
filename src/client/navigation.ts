@@ -146,6 +146,9 @@ export class MobileNavigation {
    * 기록을 한 칸 되돌리고, 실제로 닫는 일은 기록 이동(pop)에서 close()가 한다. release()는 화면이 기록 이동 없이
    * 사라질 때(다른 글을 고름 등) 부른다. 그때 남은 기록 칸은 뒤로 갈 때 건너뛴다.
    */
+  /** 휴대폰 화면이 끝나 이 기록을 더 쓰지 않는다. */
+  private retired = false;
+  retire() { this.retired = true; }
   pushLayer(close: () => void): ReaderLayer {
     const depth = (this.current.layer ?? 0) + 1;
     this.write({ ...this.current, index: this.current.index + 1, layer: depth }, true);
@@ -153,6 +156,8 @@ export class MobileNavigation {
     this.layers.push(layer);
     return {
       back: () => {
+        // 화면을 연 뒤 창이 넓어져 기록을 쓰지 않게 됐으면(컴퓨터 화면) 기록 이동 대신 바로 닫는다.
+        if (this.retired) { layer.close(); return; }
         if (!this.layers.includes(layer)) return;
         // iOS가 같은 밀기로 이미 한 칸 뒤로 갔으면 여기서 또 가지 않는다. 두 번 가면 전 화면을 지나 목록까지 간다.
         if (now() - this.layerPoppedAt < LAYER_ECHO_MS) return;
@@ -267,7 +272,7 @@ export function useMobileNavigation(account: string | null, location: MobileLoca
     const pop = (event: PopStateEvent) => navigation.pop(event.state);
     window.addEventListener('popstate', pop);
     const unbindSwipe = bindSwipeBack(document, navigation);
-    return () => { navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; if (activeNavigation === navigation) activeNavigation = null; };
+    return () => { navigation.retire(); navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; if (activeNavigation === navigation) activeNavigation = null; };
   }, [account]);
   useLayoutEffect(() => { controller.current?.record(location, latest.current.getScroll()); });
 }

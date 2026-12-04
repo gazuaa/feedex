@@ -138,6 +138,10 @@ try {
       show(list); assert.deepEqual(shown, list); assert.equal(layerHistory.state.sfeedNavigation.layer ?? 0, 0);
       assert.ok(!open.includes('never'));
       again.release();
+      // 화면을 연 뒤 창이 넓어져 휴대폰 기록을 더 쓰지 않으면, 뒤로 단추는 기록을 건드리지 않고 그 화면을 바로 닫는다.
+      show(a); const wide = nav.pushLayer(() => open.push('closed after widening')); const at = layerIndex;
+      nav.retire(); wide.back();
+      assert.equal(open.at(-1), 'closed after widening'); assert.equal(layerIndex, at);
     } finally { performance.now = realNow; }
   }
   // 다시 불러와도 본문을 저장하지 않고 ID만으로 지금 보던 리더를 되살릴 수 있다.
@@ -166,7 +170,7 @@ try {
   const doc = new EventTarget(), view = new EventTarget();
   view.innerWidth = 390; view.visualViewport = { scale: 1 };
   view.getComputedStyle = (node) => ({ overflowX: node.horizontal ? 'auto' : 'visible' });
-  doc.defaultView = view; doc.querySelector = () => null; doc.getSelection = () => null;
+  doc.defaultView = view; doc.querySelector = () => null; doc.querySelectorAll = () => []; doc.getSelection = () => null;
   const container = {};
   const target = { parentElement: null, scrollWidth: 100, clientWidth: 100, horizontal: false, control: false,
     closest(selector) { return selector.startsWith('.feedex-feed-list') ? container : this.control ? {} : null; } };

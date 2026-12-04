@@ -44,11 +44,12 @@ function enhanceCopyHtml(html: string, quote?: XPost['quote']): string {
 }
 
 /** 구독 목록을 바꾸지 않고 인용 글·댓글을 현재 본문 영역에서 읽는다. */
-export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean }) {
-  const [trail, setTrail] = useState([target.url]), [retry, setRetry] = useState(0);
-  const [hints, setHints] = useState<Map<string, XPost['quote']>>(new Map());
+export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark, nested = false }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean; nested?: boolean }) {
+  const url = target.url, [retry, setRetry] = useState(0);
+  // 이 글에서 인용·댓글로 넘어간 글. 같은 화면을 하나 더 그 위에 쌓는다.
+  const [child, setChild] = useState<XPostTarget | null>(null);
   const [copy, setCopy] = useState<Copy | null>(null), [error, setError] = useState('');
-  const frame = useRef<HTMLIFrameElement>(null), url = trail.at(-1)!;
+  const frame = useRef<HTMLIFrameElement>(null);
   const activeCopy = copy?.url === url ? copy : null;
   const [translation, setTranslation] = useState<{ copy: Copy; result: Translation } | null>(null);
   const [translated, setTranslated] = useState(false);
@@ -63,44 +64,34 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
   const activeSummary = summary?.copy === activeCopy ? summary : null;
   const isMobile = useMobileViewport();
   const [sharing, setSharing] = useState(false);
-  // 휴대폰에서는 이 화면과 그 안에서 넘어간 글마다 기록을 한 칸씩 쌓는다(pushReaderLayer). 그래야 iOS 가장자리 밀기가
-  // 목록이 아니라 바로 전 글로 돌아간다. 닫기는 기록 이동이 하고, 기록을 쓰지 않는 컴퓨터에서는 직접 닫는다.
-  const layers = useRef<ReaderLayer[]>([]);
-  const closePanel = useRef(onBack); closePanel.current = onBack;
-  const trailRef = useRef(trail); trailRef.current = trail;
+  const [assisting, setAssisting] = useState(false);
   useEffect(() => {
-    const layer = pushReaderLayer(() => closePanel.current());
-    layers.current = layer ? [layer] : [];
-    return () => { for (const item of layers.current) item.release(); layers.current = []; };
+    if (!assisting) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setAssisting(false); } };
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [assisting]);
+  // 휴대폰에서는 X 글 화면마다 기록을 한 칸씩 쌓는다(pushReaderLayer). 그래야 iOS 가장자리 밀기가
+  // 목록이 아니라 바로 전 화면으로 돌아간다. 닫기는 기록 이동이 하고, 기록을 쓰지 않는 컴퓨터에서는 직접 닫는다.
+  const layer = useRef<ReaderLayer | null>(null);
+  const closePanel = useRef(onBack); closePanel.current = onBack;
+  useEffect(() => {
+    layer.current = pushReaderLayer(() => closePanel.current());
+    return () => { layer.current?.release(); layer.current = null; };
   }, []);
-  const back = () => {
-    const top = layers.current.at(-1);
-    if (top && layers.current.length === trail.length) { top.back(); return; }
-    if (trail.length > 1) setTrail((items) => items.slice(0, -1)); else onBack();
-  };
+  const back = () => { if (layer.current) layer.current.back(); else onBack(); };
   const open = useCallback((next: string, hint?: { text: string; name?: string; handle?: string }) => {
     const match = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com)|[^/]+)\/([a-z\d_]{1,15})\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(next);
-    if (match) {
-      const normalized = `https://x.com/${match[1]}/status/${match[2]}`;
-      if (hint?.text && !showTranslation) {
-        setHints((m) => new Map(m).set(normalized, { name: hint.name || '', handle: hint.handle || '', text: hint.text, href: normalized, media: [] }));
-      }
-      if (trailRef.current.at(-1) === normalized) return;
-      trailRef.current = [...trailRef.current, normalized];
-      setTrail(trailRef.current);
-      if (layers.current.length) {
-        const holder: { layer?: ReaderLayer } = {};
-        holder.layer = pushReaderLayer(() => {
-          layers.current = layers.current.filter((item) => item !== holder.layer);
-          setTrail((items) => items.length > 1 ? items.slice(0, -1) : items);
-        }) ?? undefined;
-        if (holder.layer) layers.current = [...layers.current, holder.layer];
-      }
-    }
-  }, [showTranslation]);
+    if (!match) return;
+    const normalized = `https://x.com/${match[1]}/status/${match[2]}`;
+    if (normalized === url) return;
+    // 번역해 보는 중에는 눌린 글 미리보기 글자도 번역본이라 원문 미리보기로 쓰지 않는다.
+    const quote = hint?.text && !showTranslation ? { name: hint.name || '', handle: hint.handle || '', text: hint.text, href: normalized, media: [] } : null;
+    setChild((current) => current ?? { articleId: target.articleId, url: normalized, quote });
+  }, [showTranslation, target.articleId, url]);
   useCopyTheme(frame, isDark);
   useXPostFrame(frame, open, url);
-  const activeQuote = url === target.url ? target.quote : hints.get(url) || null;
+  const activeQuote = target.quote || null;
   const handle = /^https:\/\/x\.com\/([^/]+)\//.exec(url)?.[1] || 'X';
   const preview = useMemo(() => {
     const quote = activeQuote;
@@ -215,20 +206,36 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
   const frameTitle = t(`${activeQuote?.name || handle} X 글`, `X post by ${activeQuote?.name || handle}`);
   const frameStyle = { colorScheme: isDark ? 'dark' : 'light' } as const;
   const translateAction = translating ? t('번역 취소', 'Cancel translation') : showTranslation ? t('원문 보기', 'Show original') : t('번역', 'Translate');
+  const assistLabel = t('번역 및 AI 요약', 'Translation and AI summary');
+  const assistItem = `flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`;
   const summaryAction = activeSummary?.pending ? t('요약 취소', 'Cancel summary') : activeSummary?.open ? t('요약 닫기', 'Close summary') : t('요약', 'Summary');
-  return <section aria-label={t('앱에서 X 글 보기', 'X post in the app')} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
-    <header className={`feedex-linked-post-header flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
-      <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={back}><ChevronLeft size={21} /><span>{trail.length > 1 ? t('이전 글', 'Previous') : t('원래 글', 'Back')}</span></button>
+  const next = child ? <XPostPanel key={child.url} accountId={accountId} source={source} target={child} onBack={() => setChild(null)} onNotice={onNotice} isDark={isDark} nested /> : null;
+  // 컴퓨터에서는 넘어간 글이 이 글 자리를 차지한다. 휴대폰에서는 이 글을 그대로 둔 채 위에 쌓아, 뒤로 밀 때 이 글이 드러나게 한다.
+  if (next && !isMobile) return next;
+  return <><div className="contents" inert={Boolean(next) || undefined}><section aria-label={t('앱에서 X 글 보기', 'X post in the app')} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
+    <header className={`feedex-linked-post-header relative flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
+      <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={back}><ChevronLeft size={21} /><span>{nested ? t('이전 글', 'Previous') : t('원래 글', 'Back')}</span></button>
       <span className="min-w-0 flex-1 truncate text-sm text-slate-500">@{url.split('/')[3]}</span>
-      <button type="button" aria-label={translateAction} title={translateAction} aria-pressed={showTranslation} disabled={!isReady}
-        className="p-3 disabled:opacity-40" onClick={() => void toggleTranslation()}>
-        {translating ? <Loader2 size={19} className="animate-spin" /> : <Languages size={19} />}
-      </button>
-      <button type="button" aria-label={summaryAction} title={summaryAction} aria-pressed={activeSummary?.open ?? false} disabled={!isReady}
-        className={`inline-flex items-center gap-1.5 p-3 disabled:opacity-40 ${activeSummary?.open ? 'text-emerald-600 dark:text-emerald-400' : ''}`} onClick={toggleSummary}>
-        {activeSummary?.pending ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}
-        <span className="hidden sm:inline text-xs font-semibold">{t('요약', 'Summary')}</span>
-      </button>
+      {/* 번역과 요약은 버튼 하나에서 고른다(글 화면 아래 막대의 번역 및 AI 요약 메뉴와 같다). */}
+      {/* 메뉴는 머리 막대 오른쪽 끝에 붙인다. 버튼에 붙이면 좁은 화면에서 왼쪽 밖으로 나간다. */}
+      <div>
+        <button type="button" aria-label={assistLabel} title={assistLabel} aria-haspopup="true" aria-expanded={assisting} disabled={!isReady}
+          className={`inline-flex items-center gap-1.5 p-3 disabled:opacity-40 ${showTranslation || activeSummary?.open ? 'text-emerald-600 dark:text-emerald-400' : ''}`} onClick={() => setAssisting((value) => !value)}>
+          {translating || activeSummary?.pending ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}
+          <span className="hidden sm:inline text-xs font-semibold">{t('번역·요약', 'Translate · Summary')}</span>
+        </button>
+        {assisting && <>
+          <div className="fixed inset-0 z-[61]" aria-hidden="true" onClick={() => setAssisting(false)} />
+          <div aria-label={assistLabel} className={`absolute right-2 top-full z-[62] mt-1 w-56 rounded-2xl border p-2 shadow-xl ${isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+            <button type="button" aria-label={translateAction} aria-pressed={showTranslation} className={assistItem} onClick={() => { setAssisting(false); void toggleTranslation(); }}>
+              {translating ? <Loader2 size={18} className="animate-spin" /> : <Languages size={18} />}{translateAction}
+            </button>
+            <button type="button" aria-label={summaryAction} aria-pressed={activeSummary?.open ?? false} className={assistItem} onClick={() => { setAssisting(false); toggleSummary(); }}>
+              {activeSummary?.pending ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}{summaryAction}
+            </button>
+          </div>
+        </>}
+      </div>
       <button type="button" aria-label={t('글 공유', 'Share post')} title={t('글 공유', 'Share post')} aria-expanded={sharing} aria-haspopup="dialog" className="p-3" onClick={() => setSharing(true)}><Share2 size={19} /></button>
       <button type="button" aria-label={t('X 글 새로고침', 'Reload X post')} className="p-3" onClick={() => { setCopy(null); setRetry((value) => value + 1); }}><RefreshCw size={19} /></button>
       <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('X에서 열기', 'Open on X')} className="p-3"><ExternalLink size={19} /></a>
@@ -238,7 +245,7 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
       {translationError || (translating ? t('한국어로 번역하는 중…', 'Translating to English…') : alreadyTranslated ? t('이미 한국어로 된 글이에요.', 'This post is already in English.') : result?.notice || t(`${result?.provider === 'deepl' ? 'DeepL' : 'Workers AI'} 번역`, `Translated by ${result?.provider === 'deepl' ? 'DeepL' : 'Workers AI'}`))}
     </p>}
     {/* 요약 칸은 밀리는 판 안(글 바로 위)에 둔다. 판 밖에 두면 밀 때 요약과 글이 한 박자 어긋나 흔들려 보인다. */}
-    <WebPager enabled={isMobile} onBack={back} closes={trail.length <= 1}><div className="flex flex-1 min-h-0 w-full flex-col">
+    <WebPager enabled={isMobile} onBack={back}><div className="flex flex-1 min-h-0 w-full flex-col">
     {activeSummary?.open && <div className="feedex-web-summary">
       <AiSummaryCard isDark={isDark} summarizing={activeSummary.pending} summary={activeSummary.text} error={activeSummary.error || ''}
         loadingLabel={t('X 글을 요약하는 중…', 'Summarizing the X post…')} onRegenerate={loadSummary} onClose={toggleSummary} compact />
@@ -274,5 +281,5 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
       )}
     </div></div></WebPager>
     {sharing && <ArticleShareMenu article={sharedPost} isDark={isDark} isMobile={isMobile} onClose={() => setSharing(false)} onCopyLink={() => void copyLink()} onNotice={(text) => onNotice?.(text)} />}
-  </section>;
+  </section></div>{next}</>;
 }

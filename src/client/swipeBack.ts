@@ -26,11 +26,19 @@ export interface SwipeNavigation {
 // 왼쪽 조금 떨어진 곳에서 미끄러져 들어온다.
 interface SwipeScene { top: HTMLElement[]; under: HTMLElement[]; revealLibrary: boolean }
 
-function readerScene(document: Document): SwipeScene | null {
+/**
+ * 휴대폰에서는 글 안에서 연 화면(X 글, X 프로필)이 앞 화면을 지우지 않고 그 위에 쌓인다. 앞 화면은 inert 감싸개 안에 남는다.
+ * 밀 때 움직일 위 화면은 `from`이 든 화면(없으면 inert가 아닌 마지막 화면)이고, 드러날 아래 화면은 그 바로 앞에 쌓인 화면이다.
+ * 쌓인 화면이 없을 때만 목록을 드러낸다.
+ */
+function readerScene(document: Document, from?: Element | null): SwipeScene | null {
   const view = document.defaultView;
   if (!view || view.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return null;
-  const reader = document.querySelector<HTMLElement>('.feedex-article-reader');
+  const readers = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader'));
+  const reader = from?.closest<HTMLElement>('.feedex-article-reader') ?? readers.filter((node) => !node.closest('[inert]')).at(-1);
   if (!reader || view.getComputedStyle(reader).position !== 'fixed' || !reader.querySelector('.feedex-reader, .feedex-linked-post-header')) return null;
+  const below = readers[readers.indexOf(reader) - 1];
+  if (below && view.getComputedStyle(below).position === 'fixed') return { top: [reader], under: [below], revealLibrary: false };
   const under = [document.querySelector<HTMLElement>('.feedex-workspace-header'), document.querySelector<HTMLElement>('.feedex-feed-list')];
   return { top: [reader], under: under.filter((node): node is HTMLElement => Boolean(node)), revealLibrary: false };
 }
@@ -85,8 +93,8 @@ function present(document: Document, scene: SwipeScene) {
  * 이 모듈이 볼 수 없는 끌기에 쓰는, 열린 글의 뒤로 가기 슬라이드. 프레임 안 사이트 위에서
  * 끈 것은 앱에 스크롤로만 전달된다(WebPager 참고). 움직임이 없으면 null.
  */
-export function presentReaderSlide(document: Document) {
-  const scene = readerScene(document);
+export function presentReaderSlide(document: Document, from?: Element | null) {
+  const scene = readerScene(document, from);
   return scene ? present(document, scene) : null;
 }
 

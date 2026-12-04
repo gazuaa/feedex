@@ -9,8 +9,9 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 try {
   const { bindWebPager } = await vite.ssrLoadModule('/src/client/webPager.ts');
   const { bindSwipeBack } = await vite.ssrLoadModule('/src/client/swipeBack.ts');
-  const setup = (closes = true) => {
-    const { window, document } = parseHTML('<html><body><header class="feedex-workspace-header"></header><main class="feedex-feed-list"></main><section class="feedex-article-reader"><div class="feedex-reader"><div class="feedex-reader-content"><p>본문</p></div><div class="feedex-web-pager"><div></div><div><iframe></iframe></div></div></div></section></body></html>');
+  const READER = '<section class="feedex-article-reader"><div class="feedex-reader"><div class="feedex-reader-content"><p>본문</p></div><div class="feedex-web-pager"><div></div><div><iframe></iframe></div></div></div></section>';
+  const setup = (closes = true, below = '') => {
+    const { window, document } = parseHTML(`<html><body><header class="feedex-workspace-header"></header><main class="feedex-feed-list"></main>${below}${READER}</body></html>`);
     document.getSelection = () => null; window.innerWidth = 393; window.matchMedia = () => ({ matches: false }); window.getComputedStyle = () => ({ position: 'fixed', overflowX: 'visible' });
     let id = 0, now = 0;
     const timers = new Map(), frames = new Map();
@@ -20,9 +21,9 @@ try {
     window.cancelAnimationFrame = key => frames.delete(key);
     const tick = ms => { now += ms; for (const [key, timer] of [...timers]) if (timer.at <= now) { timers.delete(key); timer.fn(); } };
     const render = () => { for (let i = 0; i < 3; i++) for (const [key, fn] of [...frames]) { frames.delete(key); fn(); } };
-    const pager = document.querySelector('.feedex-web-pager'), source = {};
+    const pager = [...document.querySelectorAll('.feedex-web-pager')].at(-1), source = {};
     Object.defineProperties(pager, { scrollWidth: { value: 786 }, clientWidth: { value: 393 } });
-    Object.defineProperty(document.querySelector('iframe'), 'contentWindow', { value: source });
+    Object.defineProperty(pager.querySelector('iframe'), 'contentWindow', { value: source });
     let backs = 0;
     const cleanup = bindWebPager(pager, () => backs++, () => closes);
     const message = (count, sender = source) => { const e = new window.Event('message'); Object.assign(e, { source: sender, data: { sfeedTouchCount: count } }); window.dispatchEvent(e); };
@@ -114,4 +115,14 @@ try {
     assert.equal(list.getAttribute('tabindex'), state.mobileReaderOpen || state.inactive ? '-1' : '0', '목록 컨테이너는 목록 화면에서만 탭으로 포커스할 수 있다');
   }
   console.log('통과: 길게 누른 웹뷰 밀기·종료 확인·취소·다른 프레임 무시·바뀐 프레임과 지워진 덮개의 남은 터치 정리·기록 이동 정리·스크롤 영역과 배경 포커스 분리.');
+  {
+    // 휴대폰에서 글 위에 쌓인 X 글·프로필을 밀면 목록이 아니라 바로 아래 쌓인 앞 화면이 드러난다.
+    const s = setup(true, `<div inert><section class="feedex-article-reader under"><div class="feedex-linked-post-header"></div></section></div>`);
+    s.pager.scrollLeft = 221; s.pager.dispatchEvent(new s.window.Event('scroll'));
+    const [under, top] = s.document.querySelectorAll('.feedex-article-reader');
+    assert.equal(top.style.transform, 'translate3d(172px, 0, 0)', '위 화면이 손가락을 따라간다');
+    assert.match(under.style.transform, /^translate3d\(-/, '바로 아래 쌓인 화면이 왼쪽에서 따라 들어온다');
+    assert.equal(s.document.querySelector('.feedex-feed-list').style.transform || '', '', '목록은 움직이지 않는다');
+    s.tick(150); s.tick(230); assert.equal(s.backs(), 1); assert.equal(under.style.transform || '', '', '돌아온 아래 화면은 변형을 푼다'); s.cleanup();
+  }
 } finally { globalThis.ResizeObserver = previousObserver; await vite.close(); }

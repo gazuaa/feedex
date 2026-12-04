@@ -1554,6 +1554,8 @@ export const App: React.FC = () => {
     () => articles.find((a) => a.id === selectedArticleId) || (selectedArticleId ? articleCache.current.get(selectedArticleId) : null) || (restoredArticle?.id === selectedArticleId ? restoredArticle : null) || null,
     [articles, selectedArticleId, restoredArticle]
   );
+  const xPostOpen = Boolean(xPostTarget && selectedArticle?.id === xPostTarget.articleId);
+  const xProfileOpen = Boolean(xProfileTarget && selectedArticle?.id === xProfileTarget.articleId);
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -2002,7 +2004,9 @@ export const App: React.FC = () => {
         }
         reader={
           <ErrorBoundary fallbackTitle={t("본문을 표시하는 중 오류가 발생했습니다", "Could not display the article")} onReset={() => { setXPostTarget(null); setXProfileTarget(null); setSelectedArticleId(null); }}>
-            {xProfileTarget && selectedArticle?.id === xProfileTarget.articleId ? <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle} target={xProfileTarget} onBack={() => setXProfileTarget(null)} onNotice={setNotice} isDark={isDark} /> : xPostTarget && selectedArticle?.id === xPostTarget.articleId ? <XPostPanel key={`${selectedArticle.id}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle} target={xPostTarget} onBack={() => setXPostTarget(null)} onNotice={setNotice} isDark={isDark} /> : <ArticleDrawer
+            {/* 컴퓨터에서는 X 글·프로필이 글 자리를 차지한다. 휴대폰에서는 앞 화면을 그대로 둔 채(inert) 위에 쌓아,
+                뒤로 밀 때 목록이 아니라 바로 앞 화면이 드러나게 한다(swipeBack의 readerScene). 칸 순서는 늘 같아 앞 화면이 다시 그려지지 않는다. */}
+            {(isMobile || !(xProfileOpen || xPostOpen)) && <div className="contents" inert={xProfileOpen || xPostOpen || undefined}><ArticleDrawer
               key={selectedArticle?.id || 'empty-reader'}
               article={selectedArticle}
               resources={articleResources}
@@ -2025,7 +2029,9 @@ export const App: React.FC = () => {
               hasPrev={Boolean(articleNeighbors.prev)}
               hasNext={Boolean(articleNeighbors.next)}
               isDark={isDark}
-            />}
+            /></div>}
+            {xPostTarget && xPostOpen && (isMobile || !xProfileOpen) && <div className="contents" inert={xProfileOpen || undefined}><XPostPanel key={`${xPostTarget.articleId}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle!} target={xPostTarget} onBack={() => setXPostTarget(null)} onNotice={setNotice} isDark={isDark} /></div>}
+            {xProfileTarget && xProfileOpen && <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle!} target={xProfileTarget} onBack={() => setXProfileTarget(null)} onNotice={setNotice} isDark={isDark} />}
           </ErrorBoundary>
         }
         footer={

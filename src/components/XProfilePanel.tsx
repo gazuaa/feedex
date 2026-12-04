@@ -122,9 +122,11 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
   const openOnX = () => openLink(target.url);
   const line = isDark ? 'border-slate-800' : 'border-slate-200';
 
-  if (openPost) return <XPostPanel key={openPost} accountId={accountId} source={source} target={{ articleId: source.id, url: openPost }} onBack={() => setOpenPost(null)} onNotice={onNotice} isDark={isDark} />;
+  const post = openPost ? <XPostPanel key={openPost} accountId={accountId} source={source} target={{ articleId: source.id, url: openPost }} onBack={() => setOpenPost(null)} onNotice={onNotice} isDark={isDark} /> : null;
+  // 컴퓨터에서는 글이 프로필 자리를 차지한다. 휴대폰에서는 프로필을 그대로 둔 채 글을 위에 쌓아, 뒤로 밀 때 프로필이 드러나게 한다.
+  if (post && !isMobile) return post;
   const open = (article: ArticleItem, url = article.url) => setOpenPost(url);
-  return <section aria-label={t(`@${handle} X 프로필`, `@${handle} on X`)} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
+  return <><div className="contents" inert={Boolean(post) || undefined}><section aria-label={t(`@${handle} X 프로필`, `@${handle} on X`)} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
     <header className={`feedex-linked-post-header flex items-center gap-2 border-b px-3 py-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
       <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2" onClick={back}><ChevronLeft size={21} /><span>{t('원래 글', 'Back')}</span></button>
       <span className="min-w-0 flex-1 truncate text-sm text-slate-500">@{handle}</span>
@@ -166,5 +168,5 @@ export function XProfilePanel({ accountId, source, target, onBack, onNotice, isD
           </div>}
       </div>
     </div></WebPager>
-  </section>;
+  </section></div>{post}</>;
 }

@@ -86,7 +86,7 @@ export function bindWebPager(pager: HTMLElement, onBack: () => void, closes: () 
     if (pager.scrollLeft <= 1) { leave(); return; }
     const dx = Math.max(0, max() - pager.scrollLeft);
     if (dx < 1) { rest(); return; }
-    slide ??= presentReaderSlide(pager.ownerDocument);
+    slide ??= presentReaderSlide(pager.ownerDocument, pager);
     if (!slide) { pager.scrollLeft = 0; leave(); return; }
     const now = view.performance?.now?.() ?? Date.now();
     const width = pager.clientWidth || slide.width;
@@ -161,7 +161,7 @@ export function bindWebPager(pager: HTMLElement, onBack: () => void, closes: () 
     // 그동안에는 리더를 READER_LEAD만큼 뒤에 두어 가장자리가 늘 페이지 왼쪽 바깥(투명한 빈 페이지 위)에 있게 한다.
     // 오른쪽으로 갈 때는 늦게 오는 가장자리가 페이지보다 왼쪽에 있으므로 원래대로 페이지와 같은 자리에 둔다.
     if (!slide) {
-      slide = presentReaderSlide(pager.ownerDocument);
+      slide = presentReaderSlide(pager.ownerDocument, pager);
       const reader = pager.closest<HTMLElement>('.feedex-article-reader');
       const background = reader ? view.getComputedStyle(reader).backgroundColor : '';
       canTrail = background === 'transparent' || /^rgba\(.*,\s*0\)$/.test(background);
