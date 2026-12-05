@@ -219,7 +219,7 @@ try {
     const sheets = [];
     doc.body = { appendChild: (node) => sheets.push(node) };
     doc.createElement = () => { const node = { style: {}, attributes: {}, removed: false, setAttribute(name, value) { this.attributes[name] = value; }, remove() { this.removed = true; } }; return node; };
-    view.setTimeout = (fn, ms) => setTimeout(fn, ms); view.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    view.setTimeout = (fn, ms) => setTimeout(fn, ms); view.clearTimeout = (id) => clearTimeout(id); view.requestAnimationFrame = (fn) => setTimeout(fn, 0);
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
     assert.equal(sheets.length, 1, 'a leftward drag shows the incoming sheet');
@@ -275,13 +275,19 @@ try {
     const unbindCopy = bindSwipeBack(doc, { canGoBack: () => false, back() {}, canGoForward: () => true, forward() {}, position: () => position, positionOf: (state) => state?.index ?? null });
     const pop = (index) => { const event = new Event('popstate'); Object.defineProperty(event, 'state', { value: { index } }); view.dispatchEvent(event); position = index; };
     readers = [reader]; pop(2); readers = [];
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(sheets.length, 1, 'the copy is drawn off screen soon after going back, before any swipe');
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
+    assert.equal(sheets.length, 1, 'the swipe uses the sheet drawn in advance');
     assert.equal(sheets.at(-1).children[0], copy, 'the forward sheet shows a copy of the screen left by going back');
     assert.equal(copy.attributes.inert, '', 'the copy cannot be used');
     assert.equal(frame.attributes.sandbox, '', 'framed copies draw without scripts');
     assert.match(frame.attributes.srcdoc, /<html data-sfeed-theme="dark">$/, 'framed copies keep the app theme');
     assert.equal(site.hasAttribute('src'), false, 'a live site is not loaded again');
     touch('touchend', 235, 302, 600);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(sheets[0].removed, undefined, 'a sheet drawn in advance stays ready after a short drag');
+    assert.equal(sheets[0].style.transform, 'translate3d(100%,0,0)', 'and waits off screen again');
     // 앞으로 간 뒤에는 그 자리에 사본이 없고, 글 위에 쌓인 화면(X 글 등)이 닫힐 때는 복사하지 않는다.
     pop(3); pop(2);
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);

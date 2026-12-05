@@ -105,7 +105,8 @@ function copyScreen(document: Document): ScreenCopy | null {
   const view = document.defaultView;
   const readers = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert], .feedex-forward-sheet'));
   const reader = readers.at(-1);
-  if (!view || !reader || readers.length > 1 || document.querySelector('.feedex-article-reader[inert], [inert] .feedex-article-reader') || view.getComputedStyle(reader).position !== 'fixed') return null;
+  const stacked = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).some((node) => !node.closest('.feedex-forward-sheet') && node.closest('[inert]'));
+  if (!view || !reader || readers.length > 1 || stacked || view.getComputedStyle(reader).position !== 'fixed') return null;
   const scrolls: Array<[number, number]> = [];
   Array.from(reader.querySelectorAll<HTMLElement>('*')).forEach((element, index) => { if (element.scrollLeft > 0) scrolls.push([index, element.scrollLeft]); });
   const node = reader.cloneNode(true) as HTMLElement;
@@ -128,29 +129,42 @@ function copyScreen(document: Document): ScreenCopy | null {
 }
 
 /**
- * 앞으로 가기 밀기의 화면. 지금 화면은 iOS처럼 왼쪽으로 조금 밀리고, 다시 열 화면 자리의 판이 오른쪽에서 손가락을 따라 들어온다.
- * 다시 열 화면은 기록을 옮긴 뒤에야 그려지므로, 뒤로 갈 때 복사해 둔 그 화면(copy)을 판에 그린다. 사본이 없으면 배경색 판만 보인다.
- * 새 화면이 그려지면 판을 걷어 낸다.
+ * 앞으로 가기 판을 만들어 오른쪽 화면 밖에 둔다. 사본(copy)이 있으면 판에 그려 둔다.
+ * 뒤로 간 직후에 미리 만들어 두면, 밀기 시작할 때 사본 프레임이 이미 그려져 있어 판에 글이 바로 보인다.
  */
-function presentForward(document: Document, copy?: ScreenCopy | null) {
+function prepareSheet(document: Document, copy?: ScreenCopy | null) {
   const view = document.defaultView;
   if (!view || !document.body || view.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return null;
-  const width = view.innerWidth || 1;
-  // 밀려날 지금 화면: 맨 위 글 화면, 없으면 열린 보관함, 없으면 목록.
-  const reader = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert]') && view.getComputedStyle(node).position === 'fixed').at(-1);
-  const library = document.querySelector<HTMLElement>('.feedex-mobile-library-host[data-open] .feedex-mobile-library');
-  const nodes = reader ? [reader] : library ? [library] : [document.querySelector<HTMLElement>('.feedex-workspace-header'), document.querySelector<HTMLElement>('.feedex-feed-list')].filter((node): node is HTMLElement => Boolean(node));
   const sheet = document.createElement('div');
   sheet.className = 'feedex-forward-sheet';
   sheet.setAttribute('aria-hidden', 'true');
-  // 글 화면(z-50) 위, 대화상자 아래에 둔다.
-  sheet.style.cssText = `position:fixed;inset:0;z-index:55;pointer-events:none;background:var(--feedex-background,#fff);box-shadow:-6px 0 24px rgba(15,23,42,.16);will-change:transform;transform:translate3d(${width}px,0,0)`;
+  // 글 화면(z-50) 위, 대화상자 아래에 둔다. 기다리는 동안은 그림자 없이 화면 너비만큼 오른쪽에 둔다(화면을 돌려 넓어져도 밖에 있다).
+  sheet.style.cssText = 'position:fixed;inset:0;z-index:55;pointer-events:none;background:var(--feedex-background,#fff);transform:translate3d(100%,0,0)';
   document.body.appendChild(sheet);
   if (copy) {
     sheet.appendChild(copy.node);
     const elements = copy.node.querySelectorAll<HTMLElement>('*');
     for (const [index, left] of copy.scrolls) if (elements[index]) elements[index].scrollLeft = left;
   }
+  return sheet;
+}
+
+/**
+ * 앞으로 가기 밀기의 화면. 지금 화면은 iOS처럼 왼쪽으로 조금 밀리고, 다시 열 화면 자리의 판(sheet)이 오른쪽에서 손가락을 따라 들어온다.
+ * 다시 열 화면은 기록을 옮긴 뒤에야 그려지므로, 뒤로 갈 때 복사해 둔 그 화면을 판에 그린다. 사본이 없으면 배경색 판만 보인다.
+ * 새 화면이 그려지면 판을 걷어 낸다. `keep`이면 되돌린 판을 지우지 않고 다시 화면 밖에 둔다(미리 그려 둔 판).
+ */
+function presentForward(document: Document, sheet: HTMLElement | null, keep = false) {
+  const view = document.defaultView;
+  if (!view || !sheet) return null;
+  const width = view.innerWidth || 1;
+  // 밀려날 지금 화면: 맨 위 글 화면, 없으면 열린 보관함, 없으면 목록.
+  const reader = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert]') && view.getComputedStyle(node).position === 'fixed').at(-1);
+  const library = document.querySelector<HTMLElement>('.feedex-mobile-library-host[data-open] .feedex-mobile-library');
+  const nodes = reader ? [reader] : library ? [library] : [document.querySelector<HTMLElement>('.feedex-workspace-header'), document.querySelector<HTMLElement>('.feedex-feed-list')].filter((node): node is HTMLElement => Boolean(node));
+  sheet.style.boxShadow = '-6px 0 24px rgba(15,23,42,.16)';
+  sheet.style.willChange = 'transform';
+  sheet.style.opacity = '1';
   for (const node of nodes) { node.style.willChange = 'transform'; node.style.transition = 'none'; }
   /** `dx`는 손가락이 왼쪽으로 간 거리(음수)다. */
   const place = (dx: number, animate: boolean) => {
@@ -160,15 +174,22 @@ function presentForward(document: Document, copy?: ScreenCopy | null) {
     for (const node of nodes) { node.style.transition = transition; node.style.transform = `translate3d(${-(shift / width) * PARALLAX * width}px, 0, 0)`; }
   };
   const clearNodes = () => { for (const node of nodes) for (const property of ['transform', 'transition', 'will-change']) node.style.removeProperty(property); };
-  const clear = () => { clearNodes(); sheet.remove(); };
+  const clear = () => {
+    clearNodes();
+    if (!keep) { sheet.remove(); return; }
+    sheet.style.transition = 'none';
+    sheet.style.transform = 'translate3d(100%,0,0)';
+    sheet.style.boxShadow = 'none';
+    sheet.style.willChange = 'auto';
+  };
   // 새 화면이 그려진 뒤: 밀어 둔 화면을 제자리로 돌리고(판이 덮고 있어 보이지 않는다) 판을 흐리게 걷어 낸다.
   const reveal = () => {
     clearNodes();
-    sheet.style.transition = 'opacity 140ms ease-out';
+    sheet.style.transition = 'opacity 120ms ease-out';
     sheet.style.opacity = '0';
-    view.setTimeout(() => sheet.remove(), 180);
+    view.setTimeout(() => sheet.remove(), 160);
   };
-  return { width, place, clear, reveal };
+  return { width, sheet, place, clear, reveal };
 }
 
 /**
@@ -193,9 +214,29 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   let forwardStage: ReturnType<typeof presentForward> = null;
   let stage: ReturnType<typeof present> | null = null;
   let settling = false;
-  // 뒤로 가며 닫은 글 화면의 사본(기록 번호별).
+  // 뒤로 가며 닫은 글 화면의 사본(기록 번호별)과, 바로 다음 기록 화면의 사본을 미리 그려 둔 판.
   const copies = new Map<number, ScreenCopy>();
-  const nextCopy = () => { const position = navigation.position?.(); return position === undefined ? null : copies.get(position + 1) ?? null; };
+  let prepared: { at: number; copy: ScreenCopy; sheet: HTMLElement | null; timer?: number } | null = null;
+  // 지금 쓰고 있는 판. 기록이 바뀌어도 이 판은 걷기 전까지 지우지 않는다.
+  let activeSheet: HTMLElement | null = null;
+  const dropPrepared = () => {
+    if (!prepared) return;
+    view.clearTimeout(prepared.timer);
+    if (prepared.sheet !== activeSheet) prepared.sheet?.remove();
+    prepared = null;
+  };
+  /** 앞으로 가기 판을 꺼낸다. 미리 그려 둔 판이 다음 기록의 것이면 그 판을 쓰고, 아니면 새로 만든다. */
+  const openForward = () => {
+    const position = navigation.position?.();
+    const next = position === undefined ? null : position + 1;
+    if (prepared && prepared.at !== next) dropPrepared();
+    // 미리 그리기 전에 밀기 시작했으면 지금 그린다.
+    if (prepared && !prepared.sheet) { view.clearTimeout(prepared.timer); prepared.sheet = prepareSheet(document, prepared.copy); }
+    const ready = prepared?.sheet ?? null;
+    const stage = presentForward(document, ready ?? prepareSheet(document, next === null ? null : copies.get(next)), Boolean(ready));
+    activeSheet = stage?.sheet ?? null;
+    return stage;
+  };
   // 기록이 바뀐 횟수와 이번 밀기를 시작할 때의 값. 홈 화면 앱에서는 iOS의 뒤로 가기 밀기가 같은 손짓으로
   // 함께 움직일 수 있어, 그쪽이 먼저 뒤로 갔으면 여기서 또 가지 않는다. 두 번 가면 목록을 지나 보관함이 열린다.
   let pops = 0, gesturePops = 0;
@@ -242,7 +283,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     forwardStage = null;
     if (!current) return;
     current.place(0, true);
-    view.setTimeout(current.clear, DURATION + 40);
+    view.setTimeout(() => { current.clear(); if (activeSheet === current.sheet) activeSheet = null; }, DURATION + 40);
   };
   // 판을 끝까지 들인 뒤 앞으로 가고, 새 화면이 그려지면 판을 걷는다.
   const commitForward = () => {
@@ -251,16 +292,31 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     if (!current) { navigation.forward?.(); return; }
     settling = true;
     current.place(-current.width, true);
-    let done = false;
+    let done = false, popped = false, frameLoaded = false;
     const finish = () => {
       if (done) return;
       done = true;
       view.removeEventListener('popstate', settle);
+      document.removeEventListener('load', loaded, true);
       settling = false;
+      if (prepared?.sheet === current.sheet) prepared = null;
+      if (activeSheet === current.sheet) activeSheet = null;
       current.reveal();
     };
-    // 기록이 바뀐 뒤 React가 새 화면을 그릴 틈을 조금 더 준다.
-    const settle = () => view.requestAnimationFrame(() => view.requestAnimationFrame(() => view.setTimeout(finish, 60)));
+    // 다시 연 화면의 프레임(웹 보기, X 글)은 따로 그려진다. 그 프레임이 다 그려진 뒤에 판을 걷어, 빈 프레임이 비치지 않게 한다.
+    const framed = () => Array.from(document.querySelectorAll<HTMLIFrameElement>('.feedex-article-reader iframe')).some((frame) => !frame.closest('[inert], .feedex-forward-sheet'));
+    const loaded = (event: Event) => {
+      const node = event.target as Element | null;
+      if (node?.tagName !== 'IFRAME' || node.closest?.('.feedex-forward-sheet')) return;
+      frameLoaded = true;
+      if (popped) view.requestAnimationFrame(finish);
+    };
+    document.addEventListener('load', loaded, true);
+    // 기록이 바뀐 뒤 React가 새 화면을 그릴 틈을 준다. 프레임이 없거나 이미 그려졌으면 바로 걷는다.
+    const settle = () => {
+      popped = true;
+      view.requestAnimationFrame(() => view.requestAnimationFrame(() => { if (frameLoaded || !framed()) finish(); }));
+    };
     view.addEventListener('popstate', settle);
     view.setTimeout(() => {
       navigation.forward?.();
@@ -292,7 +348,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     if (!claimed && !forwardClaimed && dx < -12) {
       if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { cancel(); return; }
       forwardClaimed = true;
-      forwardStage = presentForward(document, nextCopy());
+      forwardStage = openForward();
     }
     if (forwardClaimed) {
       if (event.cancelable) event.preventDefault();
@@ -375,7 +431,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
         if (dx < -12) {
           if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { reset(); return; }
           frameForward = true;
-          forwardStage = presentForward(document, nextCopy());
+          forwardStage = openForward();
         }
       }
       // 프레임 너비 기준 거리를 앱 화면 너비로 옮겨 판이 손가락을 따라가게 한다.
@@ -397,12 +453,17 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     const from = navigation.position?.(), to = navigation.positionOf?.(event.state);
     if (from === undefined) return;
     copies.delete(from);
+    dropPrepared();
     if (to === null || to === undefined || to >= from) return;
     const copy = copyScreen(document);
     if (!copy) return;
     copies.set(from, copy);
     // 오래된 사본은 몇 개만 남긴다.
     for (const key of copies.keys()) { if (copies.size <= 3) break; copies.delete(key); }
+    // 뒤로 가는 움직임이 끝난 뒤에 판을 미리 그려 둔다. 그 사이에 밀기 시작하면 그때 만든다.
+    const ready: NonNullable<typeof prepared> = { at: from, copy, sheet: null };
+    ready.timer = view.setTimeout(() => { if (prepared === ready && !ready.sheet) ready.sheet = prepareSheet(document, copy); }, DURATION + 120);
+    prepared = ready;
   };
   view.addEventListener('popstate', remember, true);
   document.addEventListener('touchstart', begin, { passive: true, capture: true });
@@ -410,7 +471,17 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   document.addEventListener('touchend', end, { passive: false, capture: true });
   document.addEventListener('touchcancel', abort, { passive: true, capture: true });
   // 네이티브 뒤로가기가 밀기를 중단해도 목록에 변형·합성 레이어가 남지 않게 한다.
-  const historyChanged = () => { pops++; cancel(); stage?.clear(); stage = null; forwardStage?.clear(); forwardStage = null; };
+  const historyChanged = () => {
+    pops++; cancel(); stage?.clear(); stage = null;
+    // 끌던 판은 걷는다. 미리 그려 둔 판이 더는 다음 기록의 것이 아니면(기록이 바뀌어 버려졌으면) 지운다.
+    if (forwardStage) {
+      const sheet = forwardStage.sheet;
+      forwardStage.clear();
+      if (prepared?.sheet !== sheet) sheet.remove();
+      if (activeSheet === sheet) activeSheet = null;
+    }
+    forwardStage = null;
+  };
   view.addEventListener('popstate', historyChanged);
   return () => {
     document.removeEventListener('touchstart', begin, { capture: true });
@@ -420,6 +491,8 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     view.removeEventListener('popstate', historyChanged);
     view.removeEventListener('message', frameTouch);
     view.removeEventListener('popstate', remember, true);
+    activeSheet = null;
+    dropPrepared();
     copies.clear();
     stage?.clear();
     stage = null;
