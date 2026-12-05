@@ -8,6 +8,8 @@ const HANDLE = /^[a-z\d_]{1,15}$/i;
 const PROFILE_IMAGE = /^https:\/\/pbs\.twimg\.com\/profile_images\//;
 /** 한 요청에서 미러로 새로 받는 계정 수. 나머지는 기기가 나중에 다시 묻는다. */
 const MIRROR_LOOKUPS = 4;
+/** "사진 없음"을 남기는 시간. 미러가 잠깐 사진 없는 피드를 줘도 오래 가리지 않게 짧게 둔다. */
+const KEEP_NONE_SECONDS = 3 * 3600;
 const cacheKey = (handle: string) => `https://sfeed.internal/x-avatar/${handle}`;
 const edgeCache = () => (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
 
@@ -25,7 +27,11 @@ export async function resolveXAvatars(db: D1DatabaseLike, input: unknown, refres
   const cache = edgeCache();
   for (const handle of handles.filter((item) => !refresh.has(item))) {
     const hit = await cache?.match(cacheKey(handle)).catch(() => undefined);
-    if (hit) found[handle] = ((await hit.json().catch(() => null)) as { url?: string | null } | null)?.url ?? null;
+    if (!hit) continue;
+    const row = (await hit.json().catch(() => null)) as { url?: string | null; at?: number } | null;
+    // 예전에는 "사진 없음"을 하루 남겼고 시각도 적지 않았다. 시각이 없거나 지난 "사진 없음"은 다시 찾는다.
+    if (row?.url) found[handle] = row.url;
+    else if (row?.at && Date.now() - row.at < KEEP_NONE_SECONDS * 1000) found[handle] = null;
   }
   const cached = new Set(Object.keys(found));
   const missing = handles.filter((handle) => !(handle in found) && !refresh.has(handle));
@@ -48,6 +54,6 @@ export async function resolveXAvatars(db: D1DatabaseLike, input: unknown, refres
     }
   }
   // 캐시에서 꺼낸 것은 다시 넣지 않는다. 다시 넣으면 기한이 계속 늘어 예전 사진 주소가 영영 남는다.
-  if (cache) await Promise.all(Object.entries(found).filter(([handle]) => !cached.has(handle)).map(([handle, url]) => cache.put(cacheKey(handle), new Response(JSON.stringify({ url }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${url ? 7 * 86400 : 86400}` } })).catch(() => {})));
+  if (cache) await Promise.all(Object.entries(found).filter(([handle]) => !cached.has(handle)).map(([handle, url]) => cache.put(cacheKey(handle), new Response(JSON.stringify({ url, at: Date.now() }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${url ? 7 * 86400 : KEEP_NONE_SECONDS}` } })).catch(() => {})));
   return { avatars: found, more };
 }

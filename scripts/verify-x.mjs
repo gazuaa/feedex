@@ -777,7 +777,19 @@ try {
       assert.equal((await db.prepare('SELECT favicon_url FROM feeds WHERE id=?').bind('feed-known-avatar').first()).favicon_url, 'https://pbs.twimg.com/profile_images/123/avatar.jpg', '구독한 계정의 피드 아이콘도 새 사진으로 바뀐다.');
       rssMode = 'limited';
       assert.deepEqual(await resolveXAvatars(db, ['limitedface']), { avatars: {}, more: false }, '미러가 한도에 걸리면 찾지 못한 계정은 빼고 돌려준다.');
-    } finally { Date.now = avatarNow; rssMode = 'ok'; }
+      rssMode = 'ok'; Date.now = () => avatarNow() + 2 * 60 * 60_000; // 위에서 걸린 미러 쉼(60초)이 끝난 뒤다.
+      // "사진 없음"은 몇 시간만 남긴다. 예전 서버가 시각 없이 남긴 "사진 없음"도 믿지 않고 다시 찾는다.
+      const stored = new Map();
+      globalThis.caches = { default: { match: async (key) => stored.has(key) ? new Response(stored.get(key)) : undefined, put: async (key, response) => { stored.set(key, await response.text()); } } };
+      const noneKey = (handle) => `https://sfeed.internal/x-avatar/${handle}`;
+      stored.set(noneKey('oldnone'), JSON.stringify({ url: null }));
+      stored.set(noneKey('freshnone'), JSON.stringify({ url: null, at: Date.now() - 60 * 60_000 }));
+      stored.set(noneKey('expirednone'), JSON.stringify({ url: null, at: Date.now() - 4 * 60 * 60_000 }));
+      const cachedCalls = rssCalls.length;
+      assert.deepEqual(await resolveXAvatars(db, ['oldnone', 'freshnone', 'expirednone']), { avatars: { freshnone: null, oldnone: 'https://pbs.twimg.com/profile_images/123/avatar.jpg', expirednone: 'https://pbs.twimg.com/profile_images/123/avatar.jpg' }, more: false });
+      assert.equal(rssCalls.length - cachedCalls, 2, '시각이 없거나 세 시간 지난 "사진 없음"만 미러에서 다시 찾는다.');
+      assert.ok(JSON.parse(stored.get(noneKey('oldnone'))).at, '새로 남기는 기록에는 시각을 적는다.');
+    } finally { Date.now = avatarNow; rssMode = 'ok'; delete globalThis.caches; }
   }
 
   // 미러 RSS의 리트윗 날짜는 원래 글의 날짜다. 하루 넘게 지난 글을 리트윗한 것은 지금 새 글로 들어오지 않게 뺀다.

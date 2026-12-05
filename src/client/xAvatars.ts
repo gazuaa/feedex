@@ -4,7 +4,9 @@ import { apiRequest } from './api';
 // 인용한 글·재게시한 글의 글쓴이 프로필 사진. 미러 RSS 글에는 이름만 있어서 따로 찾는다.
 // 구독한 X 계정은 피드 아이콘이 곧 프로필 사진이고, 나머지는 서버가 한 번 찾아 기기에 일주일 남긴다.
 const STORE = 'sfeed_x_avatars';
-const KEEP = 7 * 86_400_000, RETRY = 10 * 60_000;
+// 사진 주소는 일주일 기억한다. "사진 없음"은 미러가 잠깐 이상한 답을 줘도 오래 남지 않게 몇 시간만 기억한다.
+const KEEP = 7 * 86_400_000, KEEP_NONE = 3 * 3_600_000, RETRY = 10 * 60_000;
+const fresh = (row: { url: string | null; at: number }) => Date.now() - row.at < (row.url ? KEEP : KEEP_NONE);
 const known = new Map<string, { url: string | null; at: number }>();
 const asked = new Map<string, number>();
 const listeners = new Set<() => void>();
@@ -16,11 +18,11 @@ function load() {
   if (loaded) return; loaded = true;
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) || '{}') as Record<string, { url: string | null; at: number }>;
-    for (const [handle, row] of Object.entries(saved)) if (row && Date.now() - row.at < KEEP && (row.url === null || /^https:\/\/pbs\.twimg\.com\/profile_images\//.test(row.url))) known.set(handle, row);
+    for (const [handle, row] of Object.entries(saved)) if (row && fresh(row) && (row.url === null || /^https:\/\/pbs\.twimg\.com\/profile_images\//.test(row.url))) known.set(handle, row);
   } catch { /* 저장소를 못 쓰면 이번 실행에서만 기억한다. */ }
 }
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries([...known].filter(([, row]) => Date.now() - row.at < KEEP).slice(-500)))); } catch { /* 저장소가 가득하면 다음에 다시 찾는다. */ }
+  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries([...known].filter(([, row]) => fresh(row)).slice(-500)))); } catch { /* 저장소가 가득하면 다음에 다시 찾는다. */ }
 }
 const notify = () => listeners.forEach((listener) => listener());
 
@@ -58,6 +60,8 @@ export function xAvatarFailed(handle: string | null | undefined, url: string) {
 function request(handles: string[]) {
   load();
   for (const handle of handles.map(key)) {
+    const row = known.get(handle);
+    if (row && !fresh(row)) known.delete(handle);
     if (!stale.has(handle) && (known.has(handle) || Date.now() - (asked.get(handle) || 0) < RETRY)) continue;
     queued.add(handle);
   }
