@@ -97,7 +97,9 @@ interface ScreenCopy { node: HTMLElement; scrolls: Array<[number, number]> }
 /**
  * 닫히기 직전의 글 화면(reader)을 복사한다. 앞으로 가기 판이 이 사본을 보여 주어, 손가락을 따라 들어오는 판에 다시 열 글이 보인다.
  * 앞으로 가서 다시 열린 글은 맨 위에서 시작하므로, 사본도 세로 스크롤과 스크롤로 숨긴 막대를 처음 모습으로 둔다. 판을 걷을 때 화면이 튀지 않는다.
- * 사본 프레임은 스크립트 없이 그린다. 바깥 사이트를 그대로 띄운 프레임은 다시 불러오지 않도록 비워 둔다.
+ * 사본 프레임은 스크립트 없이 그린다. 원문 사이트를 띄운 웹 보기 프레임은 같은 주소를 스크립트 없이 다시 불러온다.
+ * 판은 글을 닫은 뒤 화면 밖에서 미리 그려 두므로, 밀 때쯤에는 페이지가 그려져 있다. 스크립트가 없으니 사이트가
+ * 기록을 쌓거나 소리를 내지 못한다. 그 밖의 바깥 프레임(동영상 등)은 비워 둔다.
  */
 function copyScreen(document: Document, reader: HTMLElement): ScreenCopy | null {
   const view = document.defaultView;
@@ -110,8 +112,12 @@ function copyScreen(document: Document, reader: HTMLElement): ScreenCopy | null 
   for (const element of node.querySelectorAll('[data-scroll-hidden], [data-sliding]')) { element.removeAttribute('data-scroll-hidden'); element.removeAttribute('data-sliding'); }
   Array.from(node.querySelectorAll('iframe')).forEach((frame, index) => {
     const source = frames[index];
-    if (!source || !frame.hasAttribute('srcdoc')) { frame.removeAttribute('src'); return; }
     frame.setAttribute('sandbox', '');
+    if (!source) { frame.removeAttribute('src'); return; }
+    if (!frame.hasAttribute('srcdoc')) {
+      if (!frame.classList.contains('feedex-web-frame') || !/^https?:/.test(source.src)) frame.removeAttribute('src');
+      return;
+    }
     // 사본 테마는 프레임 스크립트가 html에 data-sfeed-theme를 붙여 정한다(copyTheme.ts). 스크립트 없이 같게 하려고
     // 문서 끝에 html 시작 태그를 덧붙인다. 파서는 이 태그의 속성을 이미 있는 html 요소에 더한다.
     const theme = /dark/.test(view.getComputedStyle(source).colorScheme) ? 'dark' : 'light';

@@ -314,10 +314,11 @@ try {
     const sheets = [];
     doc.body = { appendChild: (node) => sheets.push(node) };
     doc.createElement = () => ({ style: {}, children: [], setAttribute() {}, appendChild(child) { this.children.push(child); }, remove() { this.removed = true; } });
-    const element = (attributes = {}) => ({ attributes, hasAttribute(name) { return name in this.attributes; }, getAttribute(name) { return this.attributes[name] ?? null; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
-    const frame = element({ srcdoc: '<p>reply</p>', sandbox: 'allow-scripts' }), site = element({ src: 'https://example.com/' });
-    const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site] : [] };
-    const reader = { isConnected: true, closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, {}] : [] };
+    const element = (attributes = {}, classes = []) => ({ attributes, classList: { contains: (name) => classes.includes(name) }, hasAttribute(name) { return name in this.attributes; }, getAttribute(name) { return this.attributes[name] ?? null; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
+    const frame = element({ srcdoc: '<p>reply</p>', sandbox: 'allow-scripts' }), site = element({ src: 'https://example.com/', sandbox: 'allow-scripts allow-same-origin' }, ['feedex-web-frame']);
+    const video = element({ src: 'https://www.youtube-nocookie.com/embed/x?autoplay=1' });
+    const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site, video] : [] };
+    const reader = { isConnected: true, closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, { src: 'https://example.com/' }, { src: 'https://www.youtube-nocookie.com/embed/x?autoplay=1' }] : [] };
     const savedStyle = view.getComputedStyle;
     view.getComputedStyle = () => ({ overflowX: 'visible', position: 'fixed', colorScheme: 'dark' });
     const unbindCopy = bindSwipeBack(doc, { canGoBack: () => false, back() {}, canGoForward: () => true, forward() {}, forwardArticle: () => forwardArticle });
@@ -330,7 +331,9 @@ try {
     assert.equal(copy.attributes.inert, '', 'the copy cannot be used');
     assert.equal(frame.attributes.sandbox, '', 'framed copies draw without scripts');
     assert.match(frame.attributes.srcdoc, /<html data-sfeed-theme="dark">$/, 'framed copies keep the app theme');
-    assert.equal(site.hasAttribute('src'), false, 'a live site is not loaded again');
+    assert.equal(site.getAttribute('src'), 'https://example.com/', 'the original site loads again in the copy so the sheet is not blank');
+    assert.equal(site.attributes.sandbox, '', 'but without scripts, so it cannot add history steps or play sound');
+    assert.equal(video.hasAttribute('src'), false, 'other outside frames such as videos stay empty');
     touch('touchend', 235, 302, 600);
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(sheets[0].removed, undefined, 'a sheet drawn in advance stays ready after a short drag');
