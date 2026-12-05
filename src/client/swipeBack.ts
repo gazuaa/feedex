@@ -90,6 +90,44 @@ function present(document: Document, scene: SwipeScene) {
 }
 
 /**
+ * 앞으로 가기 밀기의 화면. 지금 화면은 iOS처럼 왼쪽으로 조금 밀리고, 다시 열 화면 자리에 빈 판이 오른쪽에서 손가락을 따라 들어온다.
+ * 다시 열 화면은 기록을 옮긴 뒤에야 그려지므로 그 자리를 배경색 판으로 채우고, 새 화면이 그려지면 판을 걷어 낸다.
+ */
+function presentForward(document: Document) {
+  const view = document.defaultView;
+  if (!view || !document.body || view.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return null;
+  const width = view.innerWidth || 1;
+  // 밀려날 지금 화면: 맨 위 글 화면, 없으면 열린 보관함, 없으면 목록.
+  const reader = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert]') && view.getComputedStyle(node).position === 'fixed').at(-1);
+  const library = document.querySelector<HTMLElement>('.feedex-mobile-library-host[data-open] .feedex-mobile-library');
+  const nodes = reader ? [reader] : library ? [library] : [document.querySelector<HTMLElement>('.feedex-workspace-header'), document.querySelector<HTMLElement>('.feedex-feed-list')].filter((node): node is HTMLElement => Boolean(node));
+  const sheet = document.createElement('div');
+  sheet.className = 'feedex-forward-sheet';
+  sheet.setAttribute('aria-hidden', 'true');
+  // 글 화면(z-50) 위, 대화상자 아래에 둔다.
+  sheet.style.cssText = `position:fixed;inset:0;z-index:55;pointer-events:none;background:var(--feedex-background,#fff);box-shadow:-6px 0 24px rgba(15,23,42,.16);will-change:transform;transform:translate3d(${width}px,0,0)`;
+  document.body.appendChild(sheet);
+  for (const node of nodes) { node.style.willChange = 'transform'; node.style.transition = 'none'; }
+  /** `dx`는 손가락이 왼쪽으로 간 거리(음수)다. */
+  const place = (dx: number, animate: boolean) => {
+    const shift = Math.min(width, Math.max(0, -dx)), transition = animate ? `transform ${DURATION}ms ${EASING}` : 'none';
+    sheet.style.transition = transition;
+    sheet.style.transform = `translate3d(${width - shift}px, 0, 0)`;
+    for (const node of nodes) { node.style.transition = transition; node.style.transform = `translate3d(${-(shift / width) * PARALLAX * width}px, 0, 0)`; }
+  };
+  const clearNodes = () => { for (const node of nodes) for (const property of ['transform', 'transition', 'will-change']) node.style.removeProperty(property); };
+  const clear = () => { clearNodes(); sheet.remove(); };
+  // 새 화면이 그려진 뒤: 밀어 둔 화면을 제자리로 돌리고(판이 덮고 있어 보이지 않는다) 판을 흐리게 걷어 낸다.
+  const reveal = () => {
+    clearNodes();
+    sheet.style.transition = 'opacity 140ms ease-out';
+    sheet.style.opacity = '0';
+    view.setTimeout(() => sheet.remove(), 180);
+  };
+  return { width, place, clear, reveal };
+}
+
+/**
  * 이 모듈이 볼 수 없는 끌기에 쓰는, 열린 글의 뒤로 가기 슬라이드. 프레임 안 사이트 위에서
  * 끈 것은 앱에 스크롤로만 전달된다(WebPager 참고). 움직임이 없으면 null.
  */
@@ -106,8 +144,9 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   let start: Point | null = null;
   let last: Point | null = null;
   let claimed = false;
-  // 왼쪽으로 미는 앞으로 가기 동작. 화면은 끌지 않고 놓을 때 이동한다.
+  // 왼쪽으로 미는 앞으로 가기 동작. 다시 열 화면 자리의 판이 손가락을 따라 들어온다(presentForward).
   let forwardClaimed = false;
+  let forwardStage: ReturnType<typeof presentForward> = null;
   let stage: ReturnType<typeof present> | null = null;
   let settling = false;
   // 기록이 바뀐 횟수와 이번 밀기를 시작할 때의 값. 홈 화면 앱에서는 iOS의 뒤로 가기 밀기가 같은 손짓으로
@@ -151,6 +190,36 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
       }, NATIVE_BACK_WAIT);
     }, DURATION);
   };
+  const restoreForward = () => {
+    const current = forwardStage;
+    forwardStage = null;
+    if (!current) return;
+    current.place(0, true);
+    view.setTimeout(current.clear, DURATION + 40);
+  };
+  // 판을 끝까지 들인 뒤 앞으로 가고, 새 화면이 그려지면 판을 걷는다.
+  const commitForward = () => {
+    const current = forwardStage;
+    forwardStage = null;
+    if (!current) { navigation.forward?.(); return; }
+    settling = true;
+    current.place(-current.width, true);
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      view.removeEventListener('popstate', settle);
+      settling = false;
+      current.reveal();
+    };
+    // 기록이 바뀐 뒤 React가 새 화면을 그릴 틈을 조금 더 준다.
+    const settle = () => view.requestAnimationFrame(() => view.requestAnimationFrame(() => view.setTimeout(finish, 60)));
+    view.addEventListener('popstate', settle);
+    view.setTimeout(() => {
+      navigation.forward?.();
+      view.setTimeout(finish, 900);
+    }, DURATION);
+  };
   const begin = (event: TouchEvent) => {
     cancel();
     if (settling || event.touches.length !== 1 || !(navigation.canGoBack() || navigation.canGoForward?.()) || (view.visualViewport?.scale ?? 1) > 1.05 || document.querySelector('dialog[open], [aria-modal="true"]') || document.getSelection()?.isCollapsed === false) return;
@@ -169,16 +238,18 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   };
   const move = (event: TouchEvent) => {
     if (!start) return;
-    if (event.touches.length !== 1) { cancel(); restore(); return; }
+    if (event.touches.length !== 1) { cancel(); restore(); restoreForward(); return; }
     const current = point(event.touches[0], event.timeStamp);
     const dx = current.x - start.x, dy = Math.abs(current.y - start.y);
     if (!claimed && !forwardClaimed && dy > 12 && dy > Math.abs(dx)) { cancel(); return; }
     if (!claimed && !forwardClaimed && dx < -12) {
       if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { cancel(); return; }
       forwardClaimed = true;
+      forwardStage = presentForward(document);
     }
     if (forwardClaimed) {
       if (event.cancelable) event.preventDefault();
+      forwardStage?.place(dx, false);
       last = current;
       return;
     }
@@ -204,10 +275,11 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
       const fast = -fx >= 64 && -fx > fy * 1.8 && event.timeStamp - initial.time <= 900;
       if ((fast || (-fx >= view.innerWidth * COMMIT_SHARE && -fx > fy)) && navigation.canGoForward?.()) {
         if (event.cancelable) event.preventDefault();
-        navigation.forward?.();
-      }
+        commitForward();
+      } else restoreForward();
       return;
     }
+    if (forwarding) { restoreForward(); return; }
     if (!initial || !touch || !navigation.canGoBack()) { restore(); return; }
     const final = point(touch, event.timeStamp);
     const dx = final.x - initial.x, dy = Math.abs(final.y - initial.y);
@@ -217,13 +289,13 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     if (event.cancelable) event.preventDefault();
     commit();
   };
-  const abort = () => { cancel(); restore(); };
+  const abort = () => { cancel(); restore(); restoreForward(); };
   document.addEventListener('touchstart', begin, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
   document.addEventListener('touchcancel', abort, { passive: true, capture: true });
   // 네이티브 뒤로가기가 밀기를 중단해도 목록에 변형·합성 레이어가 남지 않게 한다.
-  const historyChanged = () => { pops++; cancel(); stage?.clear(); stage = null; };
+  const historyChanged = () => { pops++; cancel(); stage?.clear(); stage = null; forwardStage?.clear(); forwardStage = null; };
   view.addEventListener('popstate', historyChanged);
   return () => {
     document.removeEventListener('touchstart', begin, { capture: true });
@@ -233,5 +305,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     view.removeEventListener('popstate', historyChanged);
     stage?.clear();
     stage = null;
+    forwardStage?.clear();
+    forwardStage = null;
   };
 }

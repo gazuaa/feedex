@@ -213,6 +213,29 @@ try {
   swipe(240, 300, 215, 300); swipe(240, 300, 95, 500); swipe(95, 300, 240, 300);
   canForward = false; swipe(240, 300, 95, 300);
   assert.equal(forwards, 1, 'short, diagonal, rightward swipes and a missing forward entry do not go forward');
+  // 화면이 있으면 다시 열 화면 자리의 판이 손가락을 따라 들어오고, 끝까지 들인 뒤 앞으로 간다. 새 화면이 그려지면 판을 걷는다.
+  {
+    canForward = true; forwards = 0;
+    const sheets = [];
+    doc.body = { appendChild: (node) => sheets.push(node) };
+    doc.createElement = () => { const node = { style: {}, attributes: {}, removed: false, setAttribute(name, value) { this.attributes[name] = value; }, remove() { this.removed = true; } }; return node; };
+    view.setTimeout = (fn, ms) => setTimeout(fn, ms); view.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
+    assert.equal(sheets.length, 1, 'a leftward drag shows the incoming sheet');
+    assert.equal(sheets[0].style.transform, 'translate3d(290px, 0, 0)', 'the sheet follows the finger from the right edge');
+    touch('touchend', 95, 305, 240);
+    assert.equal(forwards, 0, 'it slides the sheet in before going forward');
+    assert.equal(sheets[0].style.transform, 'translate3d(0px, 0, 0)');
+    await wait(260); assert.equal(forwards, 1, 'it goes forward once the sheet covers the screen');
+    view.dispatchEvent(new Event('popstate'));
+    await wait(120); assert.equal(sheets[0].style.opacity, '0', 'the sheet fades once the next screen has drawn');
+    await wait(220); assert.equal(sheets[0].removed, true, 'the sheet is removed');
+    // 짧게 끌다 놓으면 판이 돌아가고 앞으로 가지 않는다.
+    touch('touchstart', 240, 300, 0); touch('touchmove', 210, 301, 100); touch('touchend', 215, 301, 400);
+    await wait(300); assert.equal(sheets[1].removed, true); assert.equal(forwards, 1, 'a short drag puts the sheet back');
+    delete doc.body; delete doc.createElement;
+  }
   unbindForward();
 
   const { app } = await vite.ssrLoadModule('/src/server/app.ts');
