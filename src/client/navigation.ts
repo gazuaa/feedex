@@ -46,12 +46,23 @@ const equal = (a: MobileLocation, b: MobileLocation) => JSON.stringify(normal(a)
 const sameList = (a: MobileLocation, b: MobileLocation) => a.scope === b.scope && a.folderId === b.folderId && a.feedId === b.feedId && a.unread === b.unread && Boolean(a.saved) === Boolean(b.saved) && a.search === b.search;
 const root = (location: MobileLocation): MobileLocation => ({ ...location, articleId: null, library: true });
 // 같은 목록에서 전체·안 읽음·저장 탭만 바꾼 것인지. 전체 글의 저장 탭은 범위가 'saved'로 바뀐다.
-const listShown = (location: MobileLocation) => !location.articleId && !location.library;
+// 보관함에서 바꾼 탭(피드마다 보여 줄 개수)도 같은 화면을 거르는 것이다.
 const libraryScope = (scope: ScopeType) => scope === 'all' || scope === 'saved';
-const switchesTab = (a: MobileLocation, b: MobileLocation) => listShown(a) && listShown(b)
+const switchesTab = (a: MobileLocation, b: MobileLocation) => !a.articleId && !b.articleId && a.library === b.library
   && a.folderId === b.folderId && a.feedId === b.feedId && a.search === b.search
   && (a.scope === b.scope || (libraryScope(a.scope) && libraryScope(b.scope)))
   && (a.unread !== b.unread || Boolean(a.saved) !== Boolean(b.saved) || a.scope !== b.scope);
+/**
+ * 기록 칸을 되살릴 때 아래 막대의 전체·안 읽음·저장 탭은 지금 보이는 탭(tab)을 그대로 둔다.
+ * 탭은 화면 사이를 오가는 길이 아니라 목록을 거르는 설정이라, 뒤로·앞으로 가기로 바뀌면 안 된다.
+ */
+const keepTab = (location: MobileLocation, tab: MobileLocation): MobileLocation => {
+  const savedTab = tab.scope === 'saved' || tab.saved === true;
+  if (!libraryScope(location.scope)) return { ...location, unread: tab.unread, saved: savedTab };
+  // 전체 글의 저장 탭은 범위 'saved'로 나타낸다. 보관함에서 고른 탭(범위 all + saved)은 그대로 옮긴다.
+  if (libraryScope(tab.scope)) return { ...location, unread: tab.unread, scope: tab.scope, saved: tab.saved === true };
+  return { ...location, unread: tab.unread, scope: savedTab ? 'saved' : 'all', saved: false };
+};
 
 // 기록에는 이동 식별자만 둔다. 글 본문이나 토큰은 절대 넣지 않는다.
 // 브라우저의 기록 스택을 그대로 써서 iOS 가장자리 밀기와 브라우저 뒤로/앞으로가 같게 동작한다.
@@ -105,6 +116,10 @@ export class MobileNavigation {
   }
   pop(state: unknown) {
     let entry = this.read(state);
+    if (entry && !equal(entry.location, keepTab(entry.location, this.observed))) {
+      entry = { ...entry, location: keepTab(entry.location, this.observed) };
+      this.history.replaceState({ ...this.history.state, [key]: entry }, '');
+    }
     // 같은 글 위에 쌓인 화면 한 칸을 뒤로 갔다. 글과 목록은 그대로 두고 그 위의 화면만 닫는다.
     if (entry && !this.readerReturn && (this.current.layer ?? 0) > (entry.layer ?? 0) && entry.index < this.current.index && equal(entry.location, this.current.location)) {
       const depth = entry.layer ?? 0;

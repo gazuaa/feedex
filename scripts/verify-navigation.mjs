@@ -99,6 +99,25 @@ try {
     show({ ...feed, unread: true }); show({ ...feed, saved: true }); show(feed);
     assert.equal(tabEntries.length, steps, 'switching tabs inside a feed adds no back steps either');
     show({ ...feed, feedId: 'other' }); assert.equal(tabEntries.length, steps + 1, 'opening another feed is still a back step');
+    // 뒤로·앞으로 가기는 탭을 바꾸지 않는다. 되살린 칸은 지금 보이는 탭으로 거른다.
+    const go = (delta) => { tabHistory.go(delta); tabs.record(tabLocation); };
+    const story = { ...feed, feedId: 'other', articleId: 'story' };
+    show(story); go(-1); show({ ...tabLocation, unread: true });
+    go(-1); assert.equal(tabLocation.unread, true, 'going back keeps the unread tab');
+    assert.equal(tabLocation.feedId, 'news');
+    go(1); assert.equal(tabLocation.unread, true, 'going forward keeps the unread tab');
+    go(1); assert.equal(tabLocation.articleId, 'story'); assert.equal(tabLocation.unread, true, 'the reopened article keeps the tab too');
+    go(-1); show({ ...tabLocation, unread: false, saved: true });
+    go(-1); assert.equal(tabLocation.saved, true, 'the saved tab of a feed stays on going back');
+    assert.equal(tabLocation.unread, false);
+    tabs.back(); tabs.record(tabLocation); tabs.back(); tabs.record(tabLocation);
+    assert.equal(tabLocation.library, true); assert.equal(tabLocation.scope, 'saved', 'the saved tab of a feed shows the saved articles in the library');
+    assert.equal(tabLocation.saved, false);
+    const libraryStep = tabEntries.length;
+    show({ ...tabLocation, scope: 'all' }); show({ ...tabLocation, unread: true }); show({ ...tabLocation, unread: false });
+    assert.equal(tabEntries.length, libraryStep, 'switching tabs in the library adds no back steps');
+    go(1); assert.equal(tabLocation.feedId, 'news'); assert.equal(tabLocation.saved, false, 'a list reopened from the all tab drops the saved filter');
+    go(1); assert.equal(tabLocation.feedId, 'other'); assert.equal(tabLocation.unread, false);
     assert.deepEqual({ location, scroll, entries: entries.length, index, deferred: deferredBack }, before);
   }
   {
