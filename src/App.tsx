@@ -88,6 +88,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 
 // 워커는 응답 뒤에 30초까지 일한다. 그 뒤에 받은 글을 한 번 더 맞춘다.
 const REFRESH_FOLLOW_UP_MS = 31_000;
+/** 실패한 동기화를 다시 보내기까지 기다리는 시간. 모두 실패하면 '새로고침 실패'가 남고 다음 동기화를 기다린다. */
+const SYNC_RETRY_DELAYS = [2_000, 6_000, 20_000];
 
 /** 차단 규칙 칩. 누르면 차단 규칙을 관리하는 창을 연다. 숫자는 이 목록에서 규칙 때문에 숨겨진 글 수다. */
 function BlockedArticlesChip({ blockedCount, onManage }: { blockedCount: number; onManage: () => void }) {
@@ -131,7 +133,13 @@ export const App: React.FC = () => {
   const importedFeedViews = useMemo(() => new Set<string>(), [readerCache]);
   const bootstrapFlight = useRef<{ cache: ReaderCache; revision: number; promise: Promise<void> } | null>(null);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (bootstrapTimer.current) clearTimeout(bootstrapTimer.current); bootstrapTimer.current = null; }, [readerCache]);
+  // 실패한 동기화를 곧 다시 보내는 타이머와 지금까지 다시 보낸 횟수(fetchBootstrap 참고).
+  const syncRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncRetries = useRef(0);
+  useEffect(() => () => {
+    if (bootstrapTimer.current) clearTimeout(bootstrapTimer.current); bootstrapTimer.current = null;
+    if (syncRetryTimer.current) clearTimeout(syncRetryTimer.current); syncRetryTimer.current = null; syncRetries.current = 0;
+  }, [readerCache]);
 
   // 처음 불러오는 데이터
   const [folders, setFolders] = useState<FolderItem[]>([]);
@@ -494,7 +502,13 @@ export const App: React.FC = () => {
       if (result.delta && result.changed) applySyncedChanges.current(result.delta);
       if (publish && result.changed && document.visibilityState === 'visible') void publishSyncedPage.current(true);
     };
-    const promise = run().catch(() => {}).finally(() => {
+    const promise = run().then(() => { syncRetries.current = 0; }, () => {
+      // 앱이 다시 화면에 나온 직후처럼 네트워크가 아직 붙지 않아 실패한 동기화는 곧 다시 보낸다.
+      // 다시 보내지 않으면 '새로고침 실패'가 다음 정기 동기화(최대 수십 분 뒤)까지 남는다.
+      if (!current() || document.visibilityState !== 'visible' || syncRetryTimer.current || syncRetries.current >= SYNC_RETRY_DELAYS.length) return;
+      const delay = SYNC_RETRY_DELAYS[syncRetries.current++];
+      syncRetryTimer.current = setTimeout(() => { syncRetryTimer.current = null; if (current()) void fetchBootstrap(); }, delay);
+    }).finally(() => {
       if (current()) setLoadingBootstrap(false);
       if (bootstrapFlight.current?.promise === promise) bootstrapFlight.current = null;
     });
