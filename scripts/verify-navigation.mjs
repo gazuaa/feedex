@@ -317,7 +317,8 @@ try {
     const element = (attributes = {}, classes = []) => ({ attributes, classList: { contains: (name) => classes.includes(name) }, hasAttribute(name) { return name in this.attributes; }, getAttribute(name) { return this.attributes[name] ?? null; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
     const frame = element({ srcdoc: '<p>reply</p>', sandbox: 'allow-scripts' }), site = element({ src: 'https://example.com/', sandbox: 'allow-scripts allow-same-origin' }, ['feedex-web-frame']);
     const video = element({ src: 'https://www.youtube-nocookie.com/embed/x?autoplay=1' });
-    const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site, video] : [] };
+    const pagerBack = { style: {} };
+    const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site, video] : selector === '.feedex-web-pager-back' ? [pagerBack] : [] };
     const reader = { isConnected: true, closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, { src: 'https://example.com/' }, { src: 'https://www.youtube-nocookie.com/embed/x?autoplay=1' }] : [] };
     const savedStyle = view.getComputedStyle;
     view.getComputedStyle = () => ({ overflowX: 'visible', position: 'fixed', colorScheme: 'dark' });
@@ -334,10 +335,12 @@ try {
     assert.equal(site.getAttribute('src'), 'https://example.com/', 'the original site loads again in the copy so the sheet is not blank');
     assert.equal(site.attributes.sandbox, '', 'but without scripts, so it cannot add history steps or play sound');
     assert.equal(video.hasAttribute('src'), false, 'other outside frames such as videos stay empty');
+    assert.equal(pagerBack.style.display, 'none', 'the web pager shows its page first without relying on a scroll position');
     touch('touchend', 235, 302, 600);
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(sheets[0].removed, undefined, 'a sheet drawn in advance stays ready after a short drag');
-    assert.equal(sheets[0].style.transform, 'translate3d(100%,0,0)', 'and waits off screen again');
+    assert.equal(sheets[0].style.transform, 'translate3d(calc(100% - 1px),0,0)', 'and waits again with 1px on screen so WebKit keeps drawing its frames');
+    assert.equal(sheets[0].style.opacity, '0.01', 'nearly clear, so that pixel is hidden');
     // 앞으로 가면 다른 글이 열리거나 앞으로 갈 글이 없으면 사본을 쓰지 않는다.
     forwardArticle = 'b2';
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);

@@ -105,8 +105,12 @@ function copyScreen(document: Document, reader: HTMLElement): ScreenCopy | null 
   const view = document.defaultView;
   if (!view || !reader.isConnected || view.getComputedStyle(reader).position !== 'fixed') return null;
   const scrolls: Array<[number, number]> = [];
-  Array.from(reader.querySelectorAll<HTMLElement>('*')).forEach((element, index) => { if (element.scrollLeft > 0) scrolls.push([index, element.scrollLeft]); });
+  // 웹 보기 페이저(WebPager)는 넘김 위치 대신 아래에서 왼쪽 투명 칸을 숨겨 맞춘다.
+  Array.from(reader.querySelectorAll<HTMLElement>('*')).forEach((element, index) => { if (element.scrollLeft > 0 && !element.classList.contains('feedex-web-pager')) scrolls.push([index, element.scrollLeft]); });
   const node = reader.cloneNode(true) as HTMLElement;
+  // 웹 보기는 왼쪽의 투명한 뒤로 가기 칸 옆에 페이지가 있어, 페이저를 옆으로 넘겨 둬야 페이지가 보인다.
+  // 화면 밖에 막 붙인 사본에서는 iOS가 그 넘김 위치를 지키지 않아 투명 칸만 보였다. 사본에서는 그 칸을 빼 페이지가 맨 앞에 오게 한다.
+  for (const back of node.querySelectorAll<HTMLElement>('.feedex-web-pager-back')) back.style.display = 'none';
   for (const property of ['transform', 'transition', 'will-change', 'box-shadow', 'z-index']) node.style.removeProperty(property);
   const frames = Array.from(reader.querySelectorAll('iframe'));
   for (const element of node.querySelectorAll('[data-scroll-hidden], [data-sliding]')) { element.removeAttribute('data-scroll-hidden'); element.removeAttribute('data-sliding'); }
@@ -140,7 +144,18 @@ export function rememberClosingReader(reader: HTMLElement, articleId: string) {
 }
 
 /**
- * 앞으로 가기 판을 만들어 오른쪽 화면 밖에 둔다. 사본(copy)이 있으면 판에 그려 둔다.
+ * 판을 기다리는 자리에 둔다. iOS WebKit은 화면 밖에 완전히 나가 있거나 앱 뒤에 가려진 프레임을 그리지 않고,
+ * 판이 들어와도 한동안 비워 둔다. 그래서 판의 왼쪽 1px만 화면 안, 앱 위에 걸쳐 두어 프레임이 미리 그려지게 하고,
+ * 거의 투명하게 해 그 1px이 보이지 않게 한다.
+ */
+function restSheet(sheet: HTMLElement) {
+  sheet.style.zIndex = '55';
+  sheet.style.opacity = '0.01';
+  sheet.style.transform = 'translate3d(calc(100% - 1px),0,0)';
+}
+
+/**
+ * 앞으로 가기 판을 만들어 기다리는 자리(restSheet)에 둔다. 사본(copy)이 있으면 판에 그려 둔다.
  * 뒤로 간 직후에 미리 만들어 두면, 밀기 시작할 때 사본 프레임이 이미 그려져 있어 판에 글이 바로 보인다.
  */
 function prepareSheet(document: Document, copy?: ScreenCopy | null) {
@@ -149,8 +164,9 @@ function prepareSheet(document: Document, copy?: ScreenCopy | null) {
   const sheet = document.createElement('div');
   sheet.className = 'feedex-forward-sheet';
   sheet.setAttribute('aria-hidden', 'true');
-  // 글 화면(z-50) 위, 대화상자 아래에 둔다. 기다리는 동안은 그림자 없이 화면 너비만큼 오른쪽에 둔다(화면을 돌려 넓어져도 밖에 있다).
-  sheet.style.cssText = 'position:fixed;inset:0;z-index:55;pointer-events:none;background:var(--feedex-background,#fff);transform:translate3d(100%,0,0)';
+  // 글 화면(z-50) 위, 대화상자 아래에 둔다.
+  sheet.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:var(--feedex-background,#fff)';
+  restSheet(sheet);
   document.body.appendChild(sheet);
   if (copy) {
     sheet.appendChild(copy.node);
@@ -189,7 +205,7 @@ function presentForward(document: Document, sheet: HTMLElement | null, keep = fa
     clearNodes();
     if (!keep) { sheet.remove(); return; }
     sheet.style.transition = 'none';
-    sheet.style.transform = 'translate3d(100%,0,0)';
+    restSheet(sheet);
     sheet.style.boxShadow = 'none';
     sheet.style.willChange = 'auto';
   };
