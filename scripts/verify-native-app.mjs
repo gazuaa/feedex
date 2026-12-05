@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import React from 'react';
@@ -129,6 +130,39 @@ try {
   assert.match(updatePlist, /<key>SUAutomaticallyUpdate<\/key><false\/>/);
   assert.match(swift, /if controller\.updater\.automaticallyChecksForUpdates \{\s*controller\.updater\.checkForUpdatesInBackground\(\)/);
   assert.match(swift, /message\.webView === app, message\.frameInfo\.isMainFrame,\s*sameOrigin\(message\.frameInfo\.request\.url, home\)/);
+  assert.match(swift, /articleScripts\.add\(WeakMessages\(self\), contentWorld: shortcutWorld, name: "feedexArticleShortcut"\)/);
+  {
+    const keys = /^private let articleShortcutKeys = (\[.*\])$/m.exec(swift)[1];
+    const source = /private let articleShortcutScript = ###"""\n([\s\S]*?)\n"""###/.exec(swift)[1];
+    const sent = [];
+    let keydown;
+    class Element {
+      constructor(editable) { this.editable = editable; }
+      matches() { return this.editable; }
+    }
+    runInNewContext(source.replace('\\###(articleShortcutKeys)', keys), {
+      HTMLElement: Element,
+      window: {
+        addEventListener(type, handler, capture) { assert.equal(type, 'keydown'); assert.equal(capture, true); keydown = handler; },
+        webkit: { messageHandlers: { feedexArticleShortcut: { postMessage: key => sent.push(key) } } },
+      },
+    });
+    const press = (options = {}, target = new Element(false)) => {
+      let prevented = false;
+      keydown({ key: 'h', code: 'KeyH', isTrusted: true, composedPath: () => [target],
+        preventDefault() { prevented = true; }, stopImmediatePropagation() {}, ...options });
+      return prevented;
+    };
+    assert.equal(press(), true);
+    assert.equal(press({ key: 'ㅗ' }), true);
+    assert.equal(press({ key: 'ArrowDown', code: 'ArrowDown' }), true);
+    assert.equal(press({}, new Element(true)), false);
+    assert.equal(press({ isTrusted: false }), false);
+    assert.equal(press({ metaKey: true }), false);
+    assert.equal(press({ key: 'ArrowDown', code: 'ArrowDown', shiftKey: true }), false);
+    assert.equal(press({ key: ' ', code: 'Space' }), false);
+    assert.deepEqual(sent, ['h', 'h', 'ArrowDown']);
+  }
   assert.match(swift, /ASWebAuthenticationSession\(url: url, callbackURLScheme: "feedex-reader"\)/);
   assert.match(swift, /code\.range\(of: "\^sfeed_code_\[0-9a-f\]\{64\}\$", options: \.regularExpression\)/);
   assert.doesNotMatch(readFileSync('native/macos/Main.swift', 'utf8'), /signed-in/, 'links opened from elsewhere cannot sign the app in');

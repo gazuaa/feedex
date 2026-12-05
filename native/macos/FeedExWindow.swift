@@ -56,6 +56,25 @@ private func number(_ value: Any?) -> CGFloat? {
     return nil
 }
 
+// 원문은 별도 웹뷰라 키가 feedex 화면까지 전파되지 않는다. 원문과 분리된 실행 공간에서 실제 읽기 단축키만 넘긴다.
+private let articleShortcutKeys = ["ArrowUp", "ArrowDown", "Escape", "m", "s", "r", "h", "a", "q", "w", "c", "o"]
+private let articleShortcutScript = ###"""
+(() => {
+  const keys = new Set(\###(articleShortcutKeys));
+  window.addEventListener('keydown', event => {
+    if (!event.isTrusted || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.composedPath().some(node => node instanceof HTMLElement &&
+        (node.isContentEditable || node.matches('input, textarea, select, [role="textbox"]')))) return;
+    const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
+    const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : letter?.toLowerCase() || event.key;
+    if (!keys.has(key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.webkit.messageHandlers.feedexArticleShortcut.postMessage(key);
+  }, true);
+})();
+"""###
+
 /// CoinDesk 원문 페이지에서 최상단 헤더 위에 생기는 비어 있는 광고 배너 여백을 접는다.
 private let coinDeskTopGapScript = ###"""
 (() => {
@@ -179,6 +198,10 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
 
         app.configuration.userContentController.add(WeakMessages(self), name: "feedex")
         app.configuration.userContentController.addScriptMessageHandler(WeakNotificationMessages(self), contentWorld: .page, name: "feedexNotifications")
+        let shortcutWorld = WKContentWorld.world(name: "FeedEx Article Shortcuts")
+        let articleScripts = article.configuration.userContentController
+        articleScripts.add(WeakMessages(self), contentWorld: shortcutWorld, name: "feedexArticleShortcut")
+        articleScripts.addUserScript(WKUserScript(source: articleShortcutScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: shortcutWorld))
         app.navigationDelegate = self
         app.uiDelegate = self
         article.navigationDelegate = self
@@ -233,6 +256,13 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
     // MARK: FeedEx 화면이 보내는 메시지
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "feedexArticleShortcut" {
+            guard message.webView === article, message.frameInfo.isMainFrame, !article.isHidden,
+                  window?.isKeyWindow == true, sameOrigin(app.url, home),
+                  let key = message.body as? String, articleShortcutKeys.contains(key) else { return }
+            app.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: '\(key)', cancelable: true }))")
+            return
+        }
         // FeedEx 화면의 맨 위 문서가 보낸 것만 받는다. 프레임 안의 다른 사이트는 이 통로를 쓰지 못한다.
         guard message.webView === app, message.frameInfo.isMainFrame,
               sameOrigin(message.frameInfo.request.url, home),
