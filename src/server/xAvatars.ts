@@ -45,7 +45,10 @@ export async function resolveXAvatars(db: D1DatabaseLike, input: unknown, refres
     if (lookups++ >= MIRROR_LOOKUPS) { more = true; break; }
     try {
       const feed = await fetchAndParseFeed(`https://x.com/${handle}`, db);
-      found[handle] = feed.faviconUrl && PROFILE_IMAGE.test(feed.faviconUrl) ? feed.faviconUrl : null;
+      // "사진 없음"은 미러가 X 기본 얼굴을 줬을 때만 답한다. 사진 항목이 비었거나 이상하면 미러가 잠깐 잘못 준 것일 수 있어
+      // 못 찾은 것으로 두고 기기가 10분 뒤 다시 묻게 한다.
+      if (feed.faviconUrl && PROFILE_IMAGE.test(feed.faviconUrl)) found[handle] = feed.faviconUrl;
+      else if (feed.xNoPhoto) found[handle] = null;
       // 구독한 계정이면 목록 얼굴로 쓰는 피드 아이콘도 새 사진으로 바꿔 둔다.
       if (refresh.has(handle) && found[handle]) await db.prepare('UPDATE feeds SET favicon_url=? WHERE xml_url=?').bind(found[handle], `https://x.com/${handle}`).run().catch(() => {});
     } catch (error) {

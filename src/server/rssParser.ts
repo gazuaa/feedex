@@ -39,6 +39,8 @@ export interface ParsedFeed {
   articles: ParsedArticle[];
   /** X 계정 피드만: 미러가 알려 준 더 옛날 글 쪽. */
   xOlder?: XOlderPage;
+  /** X 계정 피드만: 미러가 X 기본 얼굴 그림을 줬다. 계정이 정말 프로필 사진을 올리지 않은 것이다. */
+  xNoPhoto?: boolean;
   /** RSS 빌더 피드만: 웹사이트 목록의 다음 쪽 주소들. */
   listPages?: string[];
 }

@@ -226,6 +226,8 @@ try {
     if (rssMode === 'challenge') return new Response('<html><title>Verify your browser</title></html>');
     if (rssMode === 'redirect') return new Response('', { status: 302, headers: { location: 'http://127.0.0.1/private' } });
     const username = url.pathname.split('/')[1];
+    if (rssMode === 'no-image') return new Response(xml(url.origin, username).replace(/<image>[\s\S]*?<\/image>/, ''));
+    if (rssMode === 'default-photo') return new Response(xml(url.origin, username).replace(/<image>[\s\S]*?<\/image>/, `<image><url>${url.origin}/pic/https%3A%2F%2Fabs.twimg.com%2Fsticky%2Fdefault_profile_images%2Fdefault_profile_400x400.png</url></image>`));
     return new Response(xml(url.origin, rssMode === 'wrong-profile' ? 'different' : username));
   };
   for (const bindings of [env, setupEnv, { ...env, OWNER_EMAIL: undefined }]) {
@@ -789,6 +791,12 @@ try {
       assert.deepEqual(await resolveXAvatars(db, ['oldnone', 'freshnone', 'expirednone']), { avatars: { freshnone: null, oldnone: 'https://pbs.twimg.com/profile_images/123/avatar.jpg', expirednone: 'https://pbs.twimg.com/profile_images/123/avatar.jpg' }, more: false });
       assert.equal(rssCalls.length - cachedCalls, 2, '시각이 없거나 세 시간 지난 "사진 없음"만 미러에서 다시 찾는다.');
       assert.ok(JSON.parse(stored.get(noneKey('oldnone'))).at, '새로 남기는 기록에는 시각을 적는다.');
+      // "사진 없음"은 미러가 X 기본 얼굴을 줬을 때만 답한다. 사진 항목이 비었으면 못 찾은 것으로 두고 기억하지 않는다.
+      rssMode = 'no-image';
+      assert.deepEqual(await resolveXAvatars(db, ['blankface']), { avatars: {}, more: false }, '사진 항목이 빈 피드는 "사진 없음"이 아니다.');
+      assert.equal(stored.has(noneKey('blankface')), false, '못 찾은 계정은 서버에도 남기지 않는다.');
+      rssMode = 'default-photo';
+      assert.deepEqual(await resolveXAvatars(db, ['plainface']), { avatars: { plainface: null }, more: false }, 'X 기본 얼굴이면 "사진 없음"이다.');
     } finally { Date.now = avatarNow; rssMode = 'ok'; delete globalThis.caches; }
   }
 

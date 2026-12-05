@@ -85,11 +85,17 @@ export function originalUrl(value: string, provider: string, hosts: ReadonlySet<
   } catch { return value; }
 }
 
-function profileImage(xml: string, provider: string, hosts: ReadonlySet<string>): string | null {
+function channelImage(xml: string, provider: string, hosts: ReadonlySet<string>): string | null {
   const image = /<image>[\s\S]*?<url>\s*([^<\s]+)\s*<\/url>/i.exec(xml)?.[1];
-  if (!image) return null;
-  const url = originalUrl(image.replace(/&amp;/g, '&'), provider, hosts);
-  return /^https:\/\/pbs\.twimg\.com\/profile_images\//.test(url) ? url : null;
+  return image ? originalUrl(image.replace(/&amp;/g, '&'), provider, hosts) : null;
+}
+function profileImage(xml: string, provider: string, hosts: ReadonlySet<string>): string | null {
+  const url = channelImage(xml, provider, hosts);
+  return url && /^https:\/\/pbs\.twimg\.com\/profile_images\//.test(url) ? url : null;
+}
+/** 채널 그림이 X 기본 얼굴(default_profile_images)이면 계정이 사진을 올리지 않은 것이다. 그림이 없거나 다른 것이면 알 수 없다. */
+function hasDefaultPhoto(xml: string, provider: string, hosts: ReadonlySet<string>): boolean {
+  return /^https:\/\/(?:abs|pbs)\.twimg\.com\/sticky\/default_profile_images\//.test(channelImage(xml, provider, hosts) || '');
 }
 
 type Parse = (xml: string, url: string) => ParsedFeed;
@@ -227,6 +233,7 @@ export async function fetchXFeed(input: string, parse: Parse, db?: D1DatabaseLik
           description: t(`@${profile.username}의 공개 X 게시물`, `Public X posts from @${profile.username}`),
           // 채널 이미지는 계정의 프로필 사진이다. 목록과 X 타임라인의 얼굴로 쓴다.
           faviconUrl: profileImage(xml, provider, hosts) || 'https://abs.twimg.com/favicons/twitter.3.ico',
+          ...(hasDefaultPhoto(xml, provider, hosts) ? { xNoPhoto: true } : {}),
           articles: dropStaleReposts(read.articles, Date.now()),
           xOlder: xOlderPage(provider, response.headers.get('Min-Id')),
         };
