@@ -975,3 +975,7 @@ html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-
   .feedex-mobile-share-edit { position: absolute; z-index: 70; right: -8px; top: -10px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--feedex-mobile-line); border-radius: 999px; background: var(--feedex-mobile-surface); color: var(--feedex-mobile-muted); box-shadow: 0 4px 14px #0f172a1f; }
   .feedex-mobile-share-edit:active { color: #10b981; }
 }
+
+/* 데스크톱 앱에 새 버전이 있을 때 머리글에 보이는 업데이트 버튼 */
+.feedex-native-update { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 12px; background: rgb(16 185 129); color: rgb(2 6 23); font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.feedex-native-update:hover { background: rgb(52 211 153); }

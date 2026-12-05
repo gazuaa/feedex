@@ -230,7 +230,9 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         let scripts = app.configuration.userContentController
         scripts.removeAllUserScripts()
         // 앱이 지원하는 기능도 함께 알린다. 화면은 이 표시가 있을 때만 새 메시지(openSlap)를 보낸다.
-        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap'];", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // 앱 버전도 알린다. 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").filter { $0.isNumber || $0 == "." }
+        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap']; window.feedexAppVersion = '\(version)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func changeAppScale(_ action: String) {

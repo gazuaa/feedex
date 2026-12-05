@@ -52,6 +52,24 @@ try {
   assert.equal(nativeAppScale({}), 0.9);
   for (const value of [NaN, Infinity, 0, 0.49, 1.51]) assert.equal(nativeAppScale({ feedexAppScale: value }), 0.9);
   assert.equal(nativeAppScale({ feedexAppScale: 0.7 }), 0.7);
+  // 새 버전이 있으면 업데이트 버튼을 띄운다. 버전을 알리지 않는 예전 앱도 오래된 것으로 본다.
+  {
+    const { nativeUpdateAvailable, olderVersion } = await vite.ssrLoadModule('/src/client/nativeApp.ts');
+    const macVersion = (await vite.ssrLoadModule('/src/shared/macApp.ts')).MAC_APP_VERSION, windowsVersion = (await vite.ssrLoadModule('/src/shared/windowsApp.ts')).WINDOWS_APP_VERSION;
+    const mac = (version) => ({ webkit: { messageHandlers: { feedex: { postMessage() {} } } }, ...(version ? { feedexAppVersion: version } : {}) });
+    const windows = (version) => ({ feedexWindowsApp: true, chrome: { webview: { postMessage() {} } }, ...(version ? { feedexAppVersion: version } : {}) });
+    assert.equal(nativeUpdateAvailable({}), false);
+    assert.equal(nativeUpdateAvailable(mac()), true);
+    assert.equal(nativeUpdateAvailable(mac('2.12')), true);
+    assert.equal(nativeUpdateAvailable(mac(macVersion)), false);
+    assert.equal(nativeUpdateAvailable(windows()), true);
+    assert.equal(nativeUpdateAvailable(windows(windowsVersion)), false);
+    assert.equal(olderVersion('2.9', '2.13'), true);
+    assert.equal(olderVersion('2.13', '2.13'), false);
+    const swift = readFileSync('native/macos/FeedExWindow.swift', 'utf8'), form = readFileSync('native/windows/MainForm.cs', 'utf8');
+    assert.match(swift, /window\.feedexAppVersion = /);
+    assert.match(form, /window\.feedexAppVersion = /);
+  }
   assert.equal(inNativeApp({ webkit: { messageHandlers: { feedex: {} } } }), false, 'a handler without postMessage is not the app');
   const sent = [];
   const host = { webkit: { messageHandlers: { feedex: { postMessage: (message) => sent.push(message) } } } };

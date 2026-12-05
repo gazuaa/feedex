@@ -1,5 +1,7 @@
 import { t } from '../shared/i18n';
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react';
+import { MAC_APP_VERSION } from '../shared/macApp';
+import { WINDOWS_APP_VERSION } from '../shared/windowsApp';
 
 // 데스크톱 앱 안에서 열렸을 때만 있는 연결. 크롬 앱이나 일반 브라우저에는 없다.
 // 맥 앱은 WKWebView에 'feedex' 메시지 통로를 만들고, 윈도우 앱은 WebView2의 chrome.webview 통로에
@@ -136,3 +138,33 @@ const subscribeAppScale = (changed: () => void) => {
   return () => window.removeEventListener('feedex-app-scale', changed);
 };
 export const useNativeAppScale = () => useSyncExternalStore(subscribeAppScale, nativeAppScale, () => 0.9);
+
+/** 데스크톱 앱이 문서마다 알려 주는 자기 버전(예: '2.13'). 버전을 알리기 전의 앱은 null이다. */
+export function nativeAppVersion(host: { feedexAppVersion?: unknown } = globalThis as { feedexAppVersion?: unknown }): string | null {
+  const version = host.feedexAppVersion;
+  return typeof version === 'string' && /^\d+(?:\.\d+)*$/.test(version) ? version : null;
+}
+/** 점으로 나눈 버전을 숫자로 비교한다. a가 b보다 낮으면 true. */
+export function olderVersion(a: string, b: string): boolean {
+  const left = a.split('.').map(Number), right = b.split('.').map(Number);
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const x = left[index] ?? 0, y = right[index] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+/** 사이트에 올려 둔 최신 앱 버전. 앱의 자동 업데이트(맥 appcast.xml, 윈도우 FeedEx-for-Windows.json)도 같은 값으로 만든다. */
+export const LATEST_NATIVE_VERSION: Record<NativePlatform, string> = { mac: MAC_APP_VERSION, windows: WINDOWS_APP_VERSION };
+/** 버전을 알리기 시작한 첫 버전. 버전을 알리지 않는 앱은 이보다 오래된 것이다. */
+export const FIRST_REPORTING_VERSION: Record<NativePlatform, string> = { mac: '2.13', windows: '1.7' };
+/**
+ * 지금 앱보다 새 버전이 사이트에 올라와 있는지. 버전을 알리지 않는 예전 앱은, 버전을 알리는 앱이 이미 나왔다면 오래된 것이다.
+ * 앱 밖(브라우저)에서는 늘 false다.
+ */
+export function nativeUpdateAvailable(host: BridgeHost & { feedexAppVersion?: unknown } = globalThis as BridgeHost & { feedexAppVersion?: unknown }): boolean {
+  const platform = nativePlatform(host);
+  if (!platform) return false;
+  const latest = LATEST_NATIVE_VERSION[platform];
+  const current = nativeAppVersion(host);
+  return current ? olderVersion(current, latest) : !olderVersion(latest, FIRST_REPORTING_VERSION[platform]);
+}

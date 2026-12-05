@@ -11,7 +11,7 @@ import { useResolvedTheme } from '../client/theme';
 import { InstallAppButton } from './PwaInstall';
 import { ThemeSwitch } from './ThemeSwitch';
 import { RefreshIcon } from './RefreshIcon';
-import { DesktopReadingSettings, type DesktopSettingsProps } from './ReadingSettings';
+import { DesktopReadingSettings, NativeUpdateButton, type DesktopSettingsProps } from './ReadingSettings';
 import { t } from '../shared/i18n';
 
 interface HeaderBarProps extends DesktopSettingsProps {
@@ -136,6 +136,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <div aria-hidden="true" className="feedex-header-divider" />
           <div className="feedex-global-controls flex shrink-0 items-center justify-end gap-2 px-4">
             <DesktopReadingSettings accountId={accountId} onManageArticleBlocks={onManageArticleBlocks} layout={layout} onChangeLayout={onChangeLayout} markReadOnScroll={markReadOnScroll} onChangeMarkReadOnScroll={onChangeMarkReadOnScroll} autoRefreshMinutes={autoRefreshMinutes} onChangeAutoRefreshMinutes={onChangeAutoRefreshMinutes} />
+            <NativeUpdateButton />
             <InstallAppButton />
             {/* 피드 새로고침 */}
             <button

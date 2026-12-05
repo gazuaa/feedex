@@ -232,7 +232,14 @@ namespace FeedEx
             if (previous != null) core.RemoveScriptToExecuteOnDocumentCreated(previous);
             var origin = Json.Serialize(AppLinks.Origin(home));
             bootScript = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap']; window.feedexAppScale = " + ScaleText() + "; })();");
+                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap']; window.feedexAppVersion = " + Json.Serialize(AppVersion()) + "; window.feedexAppScale = " + ScaleText() + "; })();");
+        }
+
+        // 앱 버전(예: 1.7). 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
+        static string AppVersion()
+        {
+            var version = typeof(MainForm).Assembly.GetName().Version;
+            return version.Major + "." + version.Minor;
         }
 
         string ScaleText() => appScale.ToString("0.##", CultureInfo.InvariantCulture);

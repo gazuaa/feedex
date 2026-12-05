@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Minus, Plus, Settings2, LayoutList, LayoutGrid, AlignJustify, List, RefreshCw, ScrollText, Type, ArrowDownUp, Languages, type LucideIcon } from 'lucide-react';
+import { Download, Minus, Plus, Settings2, LayoutList, LayoutGrid, AlignJustify, List, RefreshCw, ScrollText, Type, ArrowDownUp, Languages, type LucideIcon } from 'lucide-react';
 import { SettingLabel } from './SettingLabel';
 import { LANGUAGE_OPTIONS } from './LanguageSwitch';
 import { changeLanguage, resolvedLang } from '../client/language';
@@ -13,7 +13,7 @@ import { ArticleBlockSetting } from './ArticleBlockDialog';
 import { FONT_SCALES, useTextSize } from '../client/textSize';
 import { AUTO_REFRESH_OPTIONS } from '../shared/preferences';
 import { useOutsideDismiss } from '../client/outsideDismiss';
-import { inNativeApp, nativeAppName, nativeBridge, useNativeAppScale } from '../client/nativeApp';
+import { inNativeApp, nativeAppName, nativeBridge, nativeUpdateAvailable, useNativeAppScale } from '../client/nativeApp';
 
 export interface ScrollReadSettingsProps {
   markReadOnScroll: boolean;
@@ -48,6 +48,16 @@ export function NativeAppScaleSetting() {
     <button type="button" aria-label={t('앱 화면 기본 크기로', 'Actual size')} title={t('기본 크기로', 'Actual size')} onClick={() => change('reset')}>{t('기본', 'Reset')}</button>
     <button type="button" aria-label={t('앱 화면 크게', 'Zoom in')} disabled={scale >= 1.5} onClick={() => change('larger')}><Plus size={18} /></button>
   </div></SettingRow>;
+}
+
+/**
+ * 앱에 새 버전이 있을 때 머리글에 보이는 업데이트 버튼. 누르면 앱의 업데이트(맥은 Sparkle, 윈도우는 자체 업데이트)가 받아서 설치한다.
+ * 자동 확인은 하루에 한 번이라, 그 전에는 새 버전이 나와도 사용자가 알 수 없었다.
+ */
+export function NativeUpdateButton() {
+  if (!nativeUpdateAvailable()) return null;
+  return <button type="button" className="feedex-native-update" title={t(`${nativeAppName()}의 새 버전을 받아 설치해요`, `Download and install the new ${nativeAppName()}`)}
+    onClick={() => nativeBridge()?.postMessage({ type: 'checkForUpdates' })}><Download size={15} aria-hidden="true" />{t('업데이트', 'Update')}</button>;
 }
 
 export function NativeAppUpdateSetting() {
