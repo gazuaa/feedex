@@ -234,6 +234,28 @@ try {
     // 짧게 끌다 놓으면 판이 돌아가고 앞으로 가지 않는다.
     touch('touchstart', 240, 300, 0); touch('touchmove', 210, 301, 100); touch('touchend', 215, 301, 400);
     await wait(300); assert.equal(sheets[1].removed, true); assert.equal(forwards, 1, 'a short drag puts the sheet back');
+    // 화면 가운데에서 짧고 빠르게 튕겨도 앞으로 간다.
+    touch('touchstart', 200, 300, 0); touch('touchmove', 180, 301, 40); touch('touchmove', 150, 302, 80); touch('touchend', 120, 302, 120);
+    await wait(260); assert.equal(forwards, 2, 'a short, quick flick from the middle goes forward');
+    view.dispatchEvent(new Event('popstate')); await wait(350);
+    // 글 프레임(웹 보기, X 글 화면) 위에서 시작한 밀기는 프레임이 알려 주는 손가락 위치로 앞으로 간다.
+    const frameWindow = {}, strangerWindow = {};
+    const savedAll = doc.querySelectorAll;
+    doc.querySelectorAll = (selector) => selector === 'iframe' ? [{ contentWindow: frameWindow }] : [];
+    const frameTouch = (type, x, y, t, n = type === 'end' ? 0 : 1, source = frameWindow) => {
+      const event = new Event('message');
+      Object.defineProperties(event, { data: { value: { sfeedTouch: { type, x, y, t, n, width: 390 } } }, source: { value: source } });
+      view.dispatchEvent(event);
+    };
+    frameTouch('start', 260, 400, 0); frameTouch('move', 240, 401, 50); frameTouch('move', 120, 403, 150);
+    assert.equal(sheets.at(-1).style.transform, 'translate3d(250px, 0, 0)', 'a drag over a framed page moves the sheet');
+    frameTouch('end', 100, 404, 220);
+    await wait(260); assert.equal(forwards, 3, 'a leftward swipe over a framed page goes forward');
+    view.dispatchEvent(new Event('popstate')); await wait(350);
+    frameTouch('start', 260, 400, 0); frameTouch('move', 250, 470, 50); frameTouch('move', 140, 600, 150); frameTouch('end', 120, 620, 220);
+    frameTouch('start', 260, 400, 0, 1, strangerWindow); frameTouch('move', 240, 401, 50, 1, strangerWindow); frameTouch('move', 100, 401, 150, 1, strangerWindow); frameTouch('end', 90, 401, 200, 0, strangerWindow);
+    await wait(300); assert.equal(forwards, 3, 'vertical scrolls in a frame and messages from unknown windows do not go forward');
+    doc.querySelectorAll = savedAll;
     delete doc.body; delete doc.createElement;
   }
   unbindForward();

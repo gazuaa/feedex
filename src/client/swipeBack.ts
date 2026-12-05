@@ -266,14 +266,22 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     }
     last = current;
   };
+  /**
+   * 앞으로 가기 밀기를 놓았을 때 갈지 정한다. 뒤로 가기처럼 튕기듯 밀면 짧은 거리로도 가고, 느리게 끌면 화면의 일정 비율을 넘겨야 한다.
+   * `width`는 좌표를 잰 화면의 너비다(글 프레임은 앱 화면과 너비가 다를 수 있다).
+   */
+  const forwardCommits = (initial: Point, previous: Point | null, final: Point, width: number) => {
+    const fx = final.x - initial.x, fy = Math.abs(final.y - initial.y);
+    const fast = -fx >= 64 && -fx > fy * 1.8 && final.time - initial.time <= 900;
+    const flick = Boolean(previous && previous !== initial && final.time > previous.time && (previous.x - final.x) / (final.time - previous.time) > 0.6 && -fx >= 64);
+    return (fast || flick || (-fx >= width * COMMIT_SHARE && -fx > fy)) && Boolean(navigation.canGoForward?.());
+  };
   const end = (event: TouchEvent) => {
     const initial = start, previous = last, touch = event.changedTouches[0];
     const forwarding = forwardClaimed;
     cancel();
     if (forwarding && initial && touch) {
-      const fx = touch.clientX - initial.x, fy = Math.abs(touch.clientY - initial.y);
-      const fast = -fx >= 64 && -fx > fy * 1.8 && event.timeStamp - initial.time <= 900;
-      if ((fast || (-fx >= view.innerWidth * COMMIT_SHARE && -fx > fy)) && navigation.canGoForward?.()) {
+      if (forwardCommits(initial, previous, point(touch, event.timeStamp), view.innerWidth)) {
         if (event.cancelable) event.preventDefault();
         commitForward();
       } else restoreForward();
@@ -290,6 +298,53 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     commit();
   };
   const abort = () => { cancel(); restore(); restoreForward(); };
+  // 글 프레임(웹 보기, X 글 화면) 위에서 시작한 밀기는 이 문서의 터치로 오지 않는다. 뒤로 가기는 웹 페이저가 맡고,
+  // 앞으로 가기는 프레임이 알려 주는 손가락 위치(mobile.ts의 sfeedTouch)로 같은 판정을 한다.
+  let frameStart: Point | null = null, frameLast: Point | null = null, frameForward = false;
+  const frameTouch = (event: MessageEvent) => {
+    const data = event.data?.sfeedTouch;
+    if (!data || typeof data !== 'object' || !event.source) return;
+    if (!Array.from(document.querySelectorAll('iframe')).some((frame) => frame.contentWindow === event.source)) return;
+    const { type, x, y, t, n } = data as { type: unknown; x: unknown; y: unknown; t: unknown; n: unknown };
+    const width = Number((data as { width?: unknown }).width) || view.innerWidth;
+    if (![x, y, t, n].every((value) => typeof value === 'number' && Number.isFinite(value))) return;
+    const current: Point = { x: x as number, y: y as number, time: t as number };
+    const reset = () => { frameStart = null; frameLast = null; frameForward = false; };
+    if (type === 'start') {
+      if (frameForward) restoreForward();
+      reset();
+      if (n !== 1 || settling || start || !navigation.canGoForward?.() || (view.visualViewport?.scale ?? 1) > 1.05 || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (current.x <= 24 || current.x >= width - 24) return;
+      frameStart = current; frameLast = current;
+      return;
+    }
+    if (!frameStart) return;
+    if (type === 'move') {
+      if (n !== 1) { if (frameForward) restoreForward(); reset(); return; }
+      const dx = current.x - frameStart.x, dy = Math.abs(current.y - frameStart.y);
+      if (!frameForward) {
+        if (dy > 12 && dy > Math.abs(dx)) { reset(); return; }
+        if (dx > 12) { reset(); return; }
+        if (dx < -12) {
+          if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { reset(); return; }
+          frameForward = true;
+          forwardStage = presentForward(document);
+        }
+      }
+      // 프레임 너비 기준 거리를 앱 화면 너비로 옮겨 판이 손가락을 따라가게 한다.
+      if (frameForward) forwardStage?.place(dx * (view.innerWidth / width), false);
+      frameLast = current;
+      return;
+    }
+    if (type === 'end' || type === 'cancel') {
+      const initial = frameStart, previous = frameLast, forwarding = frameForward;
+      reset();
+      if (!forwarding) return;
+      if (type === 'end' && forwardCommits(initial, previous, current, width)) commitForward();
+      else restoreForward();
+    }
+  };
+  view.addEventListener('message', frameTouch);
   document.addEventListener('touchstart', begin, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
@@ -303,6 +358,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     document.removeEventListener('touchend', end, { capture: true });
     document.removeEventListener('touchcancel', abort, { capture: true });
     view.removeEventListener('popstate', historyChanged);
+    view.removeEventListener('message', frameTouch);
     stage?.clear();
     stage = null;
     forwardStage?.clear();
