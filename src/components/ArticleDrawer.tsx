@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { rememberClosingReader } from '../client/swipeBack';
 import {
   ArrowLeft,
   Bookmark,
@@ -678,6 +679,14 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     return () => { active = false; };
   }, [article?.id, article?.body_deferred]);
 
+  // 휴대폰에서 이 글 화면이 닫히기 직전에 사본을 떠 둔다. 앞으로 가기로 밀면 판에 이 글이 바로 보인다(swipeBack.ts).
+  // React는 요소를 떼기 전에 ref 정리를 부르므로, 닫기 단추·밀기·기록 이동 어느 길로 닫혀도 화면이 붙어 있을 때 뜬다.
+  const closingArticleId = article?.id ?? null;
+  const keepClosingCopy = React.useCallback((node: HTMLDivElement | null) => {
+    if (!node || !closingArticleId) return;
+    return () => rememberClosingReader(node, closingArticleId);
+  }, [closingArticleId]);
+
   if (!article) return <div className={`hidden lg:flex h-full flex-col items-center justify-center gap-3 px-8 text-center ${isDark ? 'bg-slate-950 text-slate-400' : 'bg-white text-slate-500'}`}>
     <BookOpen className="w-10 h-10 text-emerald-500/60" aria-hidden="true" />
     <h2 className="text-base font-semibold">{t('읽을 글을 선택해 주세요', 'Choose an article to read')}</h2>
@@ -884,7 +893,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   </>;
   const webTopInPager = siteShown && !nativeWeb && !mobileOriginal && (webCopyShown || Boolean(frame && frame.articleId === article.id && frame.embeddable));
   return (
-    <div className="feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto h-full min-w-0 min-h-0 flex justify-end">
+    <div ref={keepClosingCopy} className="feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto h-full min-w-0 min-h-0 flex justify-end">
       {/* 배경 */}
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity lg:hidden"

@@ -66,6 +66,8 @@ export class MobileNavigation {
   /** 지금 열려 있는 리더 안 화면들. 기록의 layer 깊이와 짝을 이룬다. */
   private layers: Layer[] = [];
   private layerPoppedAt = -Infinity;
+  /** 기록 칸 번호별로 그 칸에서 연 글 번호. 앞으로 가기 판이 다시 열릴 글을 미리 보여 주는 데 쓴다. */
+  private articles: Array<string | null> = [];
   constructor(private history: Pick<History, 'length' | 'state' | 'pushState' | 'replaceState' | 'go'>, private account: string, initial: MobileLocation, private restore: (location: MobileLocation, scroll: number) => void, startAtTop = false) {
     this.observed = initial;
     const saved = this.read(history.state);
@@ -86,12 +88,15 @@ export class MobileNavigation {
   private write(entry: Entry, push: boolean) {
     this.history[push ? 'pushState' : 'replaceState']({ ...this.history.state, [key]: entry }, '');
     this.current = entry;
+    if (push) this.articles.length = entry.index;
+    this.articles[entry.index] = entry.location.articleId;
     // 새 기록을 쌓으면 그 뒤의 앞으로 가기 기록은 브라우저가 지운다.
     if (push) this.furthest = entry.index;
     else this.furthest = Math.max(this.furthest, entry.index);
   }
   private apply(entry: Entry) {
     this.current = entry;
+    this.articles[entry.index] = entry.location.articleId;
     // 비동기 popstate가 오기 전에 닫기 버튼이 React 상태를 먼저 바꿀 수 있다.
     // 그때 React는 같은 상태를 다시 그리지 않을 수 있으므로, 복원을 확인하려고
     // 다시 그릴 필요는 없다.
@@ -186,8 +191,11 @@ export class MobileNavigation {
     }
     this.history.go(-1);
   }
-  position() { return this.current.index; }
-  positionOf(state: unknown) { return this.read(state)?.index ?? null; }
+  /** 앞으로 가면 다시 열릴 글. 이번 방문에서 쓴 기록 칸마다 연 글 번호를 적어 둔다. */
+  forwardArticle() {
+    const next = this.canGoForward() ? this.articles[this.current.index + 1] : null;
+    return next && next !== this.current.location.articleId ? next : null;
+  }
   canGoForward() { return this.current.index < this.furthest && !this.restoring && !this.readerReturn; }
   forward() { if (this.canGoForward()) this.history.go(1); }
   cancelReaderReturn() {
@@ -272,10 +280,8 @@ export function useMobileNavigation(account: string | null, location: MobileLoca
     controller.current = navigation;
     activeNavigation = navigation;
     const pop = (event: PopStateEvent) => navigation.pop(event.state);
-    // 밀기 처리를 먼저 붙인다. 기록이 바뀔 때 떠나는 글 화면을 복사하려면 기록 처리가 화면을 바꾸기 전에 받아야 한다.
-    // 같은 창의 popstate는 붙인 순서대로 받는 브라우저가 있어, 잡는 단계로 붙이는 것만으로는 먼저 받지 못한다.
-    const unbindSwipe = bindSwipeBack(document, navigation);
     window.addEventListener('popstate', pop);
+    const unbindSwipe = bindSwipeBack(document, navigation);
     return () => { navigation.retire(); navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; if (activeNavigation === navigation) activeNavigation = null; };
   }, [account]);
   useLayoutEffect(() => { controller.current?.record(location, latest.current.getScroll()); });

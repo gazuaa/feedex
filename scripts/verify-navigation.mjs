@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'silent' });
 try {
   const { MobileNavigation } = await vite.ssrLoadModule('/src/client/navigation.ts');
-  const { bindSwipeBack } = await vite.ssrLoadModule('/src/client/swipeBack.ts');
+  const { bindSwipeBack, rememberClosingReader } = await vite.ssrLoadModule('/src/client/swipeBack.ts');
   const library = { scope: 'all', folderId: null, feedId: null, search: '', unread: false, articleId: null, library: true };
   const list = { ...library, scope: 'folder', folderId: 'crypto', library: false };
   const a = { ...list, articleId: 'article-a' }, b = { ...list, articleId: 'article-b' };
@@ -32,9 +32,13 @@ try {
   open(list); open(a, 620); open(b);
   assert.equal(navigation.canGoBack(), true);
   assert.equal(entries.length, 4);
+  assert.equal(navigation.forwardArticle(), null, 'nothing reopens without a forward step');
   back(); assert.deepEqual(location, a);
+  assert.equal(navigation.forwardArticle(), b.articleId, 'the forward step names the article it reopens');
   back(); assert.deepEqual(location, list); assert.equal(scroll, 620);
+  assert.equal(navigation.forwardArticle(), a.articleId);
   back(); assert.deepEqual(location, library);
+  assert.equal(navigation.forwardArticle(), null, 'a forward step that opens a list reopens no article');
   forward(); assert.deepEqual(location, list);
   forward(); assert.deepEqual(location, a);
   forward(); assert.deepEqual(location, b);
@@ -259,27 +263,25 @@ try {
     delete doc.body; delete doc.createElement;
   }
   unbindForward();
-  // 뒤로 가며 닫힌 글 화면을 복사해 두고, 그 화면으로 앞으로 밀면 판에 사본이 보인다.
+  // 글 화면이 닫히는 순간 사본을 떠 두고, 앞으로 가면 그 글이 다시 열릴 때 판에 사본이 바로 보인다.
   {
-    let position = 3, readers = [];
+    let forwardArticle = 'a1';
     const sheets = [];
     doc.body = { appendChild: (node) => sheets.push(node) };
     doc.createElement = () => ({ style: {}, children: [], setAttribute() {}, appendChild(child) { this.children.push(child); }, remove() { this.removed = true; } });
     const element = (attributes = {}) => ({ attributes, hasAttribute(name) { return name in this.attributes; }, getAttribute(name) { return this.attributes[name] ?? null; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
     const frame = element({ srcdoc: '<p>reply</p>', sandbox: 'allow-scripts' }), site = element({ src: 'https://example.com/' });
     const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site] : [] };
-    const reader = { closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, {}] : [] };
-    const savedAll = doc.querySelectorAll, savedStyle = view.getComputedStyle;
-    doc.querySelectorAll = (selector) => selector === '.feedex-article-reader' ? readers : [];
-    view.getComputedStyle = (node) => ({ overflowX: 'visible', position: 'fixed', colorScheme: 'dark' });
-    const unbindCopy = bindSwipeBack(doc, { canGoBack: () => false, back() {}, canGoForward: () => true, forward() {}, position: () => position, positionOf: (state) => state?.index ?? null });
-    const pop = (index) => { const event = new Event('popstate'); Object.defineProperty(event, 'state', { value: { index } }); view.dispatchEvent(event); position = index; };
-    readers = [reader]; pop(2); readers = [];
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    assert.equal(sheets.length, 1, 'the copy is drawn off screen soon after going back, before any swipe');
+    const reader = { isConnected: true, closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, {}] : [] };
+    const savedStyle = view.getComputedStyle;
+    view.getComputedStyle = () => ({ overflowX: 'visible', position: 'fixed', colorScheme: 'dark' });
+    const unbindCopy = bindSwipeBack(doc, { canGoBack: () => false, back() {}, canGoForward: () => true, forward() {}, forwardArticle: () => forwardArticle });
+    rememberClosingReader(reader, 'a1');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(sheets.length, 1, 'the closed article is drawn off screen soon after it closes, before any swipe');
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
     assert.equal(sheets.length, 1, 'the swipe uses the sheet drawn in advance');
-    assert.equal(sheets.at(-1).children[0], copy, 'the forward sheet shows a copy of the screen left by going back');
+    assert.equal(sheets.at(-1).children[0], copy, 'the forward sheet shows a copy of the article that will reopen');
     assert.equal(copy.attributes.inert, '', 'the copy cannot be used');
     assert.equal(frame.attributes.sandbox, '', 'framed copies draw without scripts');
     assert.match(frame.attributes.srcdoc, /<html data-sfeed-theme="dark">$/, 'framed copies keep the app theme');
@@ -288,17 +290,24 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(sheets[0].removed, undefined, 'a sheet drawn in advance stays ready after a short drag');
     assert.equal(sheets[0].style.transform, 'translate3d(100%,0,0)', 'and waits off screen again');
-    // 앞으로 간 뒤에는 그 자리에 사본이 없고, 글 위에 쌓인 화면(X 글 등)이 닫힐 때는 복사하지 않는다.
-    pop(3); pop(2);
+    // 앞으로 가면 다른 글이 열리거나 앞으로 갈 글이 없으면 사본을 쓰지 않는다.
+    forwardArticle = 'b2';
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
-    assert.equal(sheets.at(-1).children.length, 0, 'no copy is kept for a screen that was not open');
+    assert.equal(sheets.at(-1).children.length, 0, 'a copy of another article is not shown');
+    assert.equal(sheets[0].removed, true, 'the unused sheet drawn in advance is dropped');
     touch('touchend', 235, 302, 600);
-    position = 3; readers = [reader, reader]; pop(2); readers = [];
+    forwardArticle = null; rememberClosingReader(reader, 'c3');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(sheets.length, 2, 'nothing is drawn in advance when no forward step reopens that article');
+    // 컴퓨터 화면처럼 글 화면이 고정 화면이 아니면 사본을 뜨지 않는다.
+    view.getComputedStyle = () => ({ overflowX: 'visible', position: 'relative' });
+    forwardArticle = 'd4'; rememberClosingReader(reader, 'd4');
     touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
-    assert.equal(sheets.at(-1).children.length, 0, 'closing a screen stacked over an article is not copied');
+    assert.equal(sheets.at(-1).children.length, 0, 'a reader that is not a full-screen layer is not copied');
     touch('touchend', 235, 302, 600);
     unbindCopy();
-    doc.querySelectorAll = savedAll; view.getComputedStyle = savedStyle;
+    rememberClosingReader(reader, 'e5');
+    view.getComputedStyle = savedStyle;
     delete doc.body; delete doc.createElement;
   }
 

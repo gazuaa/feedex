@@ -20,9 +20,8 @@ export interface SwipeNavigation {
   forward?(): void;
   /** 목록에서 뒤로 가는 곳: 보관함 또는 목록의 이전 상태. */
   backTarget?(): 'library' | 'other';
-  /** 지금 기록 번호와, 기록 상태가 가리키는 번호. 앞으로 갈 화면의 사본을 찾는 데 쓴다. */
-  position?(): number;
-  positionOf?(state: unknown): number | null;
+  /** 앞으로 가면 다시 열릴 글의 번호. 지금 보고 있는 글이면(글 위에 쌓인 화면 등) null. 판에 그릴 사본을 찾는 데 쓴다. */
+  forwardArticle?(): string | null;
 }
 
 // 떠나는 화면은 손가락을 따라가고, 돌아갈 화면은 iOS 내비게이션처럼
@@ -96,17 +95,13 @@ function present(document: Document, scene: SwipeScene) {
 interface ScreenCopy { node: HTMLElement; scrolls: Array<[number, number]> }
 
 /**
- * 뒤로 가기로 닫히기 직전의 글 화면을 복사한다. 앞으로 가기 판이 이 사본을 보여 주어, 손가락을 따라 들어오는 판에 다시 열 글이 보인다.
- * 글 위에 쌓인 화면(X 글 등)이 닫힐 때는 복사하지 않는다. 앞으로 가도 그 화면이 다시 열리지 않기 때문이다.
+ * 닫히기 직전의 글 화면(reader)을 복사한다. 앞으로 가기 판이 이 사본을 보여 주어, 손가락을 따라 들어오는 판에 다시 열 글이 보인다.
  * 앞으로 가서 다시 열린 글은 맨 위에서 시작하므로, 사본도 세로 스크롤과 스크롤로 숨긴 막대를 처음 모습으로 둔다. 판을 걷을 때 화면이 튀지 않는다.
  * 사본 프레임은 스크립트 없이 그린다. 바깥 사이트를 그대로 띄운 프레임은 다시 불러오지 않도록 비워 둔다.
  */
-function copyScreen(document: Document): ScreenCopy | null {
+function copyScreen(document: Document, reader: HTMLElement): ScreenCopy | null {
   const view = document.defaultView;
-  const readers = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert], .feedex-forward-sheet'));
-  const reader = readers.at(-1);
-  const stacked = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).some((node) => !node.closest('.feedex-forward-sheet') && node.closest('[inert]'));
-  if (!view || !reader || readers.length > 1 || stacked || view.getComputedStyle(reader).position !== 'fixed') return null;
+  if (!view || !reader.isConnected || view.getComputedStyle(reader).position !== 'fixed') return null;
   const scrolls: Array<[number, number]> = [];
   Array.from(reader.querySelectorAll<HTMLElement>('*')).forEach((element, index) => { if (element.scrollLeft > 0) scrolls.push([index, element.scrollLeft]); });
   const node = reader.cloneNode(true) as HTMLElement;
@@ -126,6 +121,16 @@ function copyScreen(document: Document): ScreenCopy | null {
   node.setAttribute('inert', '');
   node.setAttribute('aria-hidden', 'true');
   return { node, scrolls };
+}
+
+let closingReader: ((reader: HTMLElement, articleId: string) => void) | null = null;
+
+/**
+ * 글 화면이 사라지기 직전에 부른다(ArticleDrawer의 ref 정리). 휴대폰에서 밀기를 쓰는 동안에만 사본을 떠 둔다.
+ * React는 요소를 문서에서 떼기 전에 ref 정리를 부르므로, 이때는 화면이 아직 그대로 붙어 있다.
+ */
+export function rememberClosingReader(reader: HTMLElement, articleId: string) {
+  closingReader?.(reader, articleId);
 }
 
 /**
@@ -215,8 +220,8 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   let stage: ReturnType<typeof present> | null = null;
   let settling = false;
   // 뒤로 가며 닫은 글 화면의 사본(기록 번호별)과, 바로 다음 기록 화면의 사본을 미리 그려 둔 판.
-  const copies = new Map<number, ScreenCopy>();
-  let prepared: { at: number; copy: ScreenCopy; sheet: HTMLElement | null; timer?: number } | null = null;
+  const copies = new Map<string, ScreenCopy>();
+  let prepared: { at: string; copy: ScreenCopy; sheet: HTMLElement | null; timer?: number } | null = null;
   // 지금 쓰고 있는 판. 기록이 바뀌어도 이 판은 걷기 전까지 지우지 않는다.
   let activeSheet: HTMLElement | null = null;
   const dropPrepared = () => {
@@ -227,8 +232,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   };
   /** 앞으로 가기 판을 꺼낸다. 미리 그려 둔 판이 다음 기록의 것이면 그 판을 쓰고, 아니면 새로 만든다. */
   const openForward = () => {
-    const position = navigation.position?.();
-    const next = position === undefined ? null : position + 1;
+    const next = navigation.forwardArticle?.() ?? null;
     if (prepared && prepared.at !== next) dropPrepared();
     // 미리 그리기 전에 밀기 시작했으면 지금 그린다.
     if (prepared && !prepared.sheet) { view.clearTimeout(prepared.timer); prepared.sheet = prepareSheet(document, prepared.copy); }
@@ -448,24 +452,26 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     }
   };
   view.addEventListener('message', frameTouch);
-  // 기록이 바뀌는 순간(화면이 아직 바뀌기 전)에 떠나는 글 화면을 복사한다. 기록 처리보다 먼저 받도록 navigation.ts가 이 함수를 먼저 붙인다.
-  const remember = (event: PopStateEvent) => {
-    const from = navigation.position?.(), to = navigation.positionOf?.(event.state);
-    if (from === undefined) return;
-    copies.delete(from);
-    dropPrepared();
-    if (to === null || to === undefined || to >= from) return;
-    const copy = copyScreen(document);
+  // 글 화면이 닫히는 순간(밀기, 닫기 단추, 기록 이동 어느 길이든) 그 화면을 글 번호로 복사해 둔다(rememberClosingReader).
+  const remember = (reader: HTMLElement, articleId: string) => {
+    const copy = copyScreen(document, reader);
+    copies.delete(articleId);
     if (!copy) return;
-    copies.set(from, copy);
+    copies.set(articleId, copy);
     // 오래된 사본은 몇 개만 남긴다.
     for (const key of copies.keys()) { if (copies.size <= 3) break; copies.delete(key); }
-    // 뒤로 가는 움직임이 끝난 뒤에 판을 미리 그려 둔다. 그 사이에 밀기 시작하면 그때 만든다.
-    const ready: NonNullable<typeof prepared> = { at: from, copy, sheet: null };
-    ready.timer = view.setTimeout(() => { if (prepared === ready && !ready.sheet) ready.sheet = prepareSheet(document, copy); }, DURATION + 120);
+    // 닫는 움직임이 끝난 뒤에 판을 미리 그려 둔다. 그 사이에 밀기 시작하면 그때 만든다.
+    dropPrepared();
+    const ready: NonNullable<typeof prepared> = { at: articleId, copy, sheet: null };
+    ready.timer = view.setTimeout(() => {
+      if (prepared !== ready || ready.sheet) return;
+      // 그 글로 앞으로 갈 수 없게 됐으면(다른 글을 열어 기록이 바뀜) 그리지 않는다.
+      if (navigation.forwardArticle?.() !== articleId) { prepared = null; return; }
+      ready.sheet = prepareSheet(document, copy);
+    }, DURATION + 300);
     prepared = ready;
   };
-  view.addEventListener('popstate', remember, true);
+  closingReader = remember;
   document.addEventListener('touchstart', begin, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
@@ -490,7 +496,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     document.removeEventListener('touchcancel', abort, { capture: true });
     view.removeEventListener('popstate', historyChanged);
     view.removeEventListener('message', frameTouch);
-    view.removeEventListener('popstate', remember, true);
+    if (closingReader === remember) closingReader = null;
     activeSheet = null;
     dropPrepared();
     copies.clear();
