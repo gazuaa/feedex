@@ -64,7 +64,14 @@ try {
         const win = { addEventListener: (type, fn) => type === 'keydown' && handlers.push(fn) };
         const run = () => new Function('window', 'addEventListener', 'parent', FRAME_KEY_SCRIPT)(win, win.addEventListener, { postMessage: (data) => sent.push(data.sfeedKey) });
         run(); run();
-        const press = (key, code, extra = {}) => { let prevented = false; const before = sent.length; const target = { closest: (sel) => extra.input && sel.includes('input') ? {} : null }; for (const fn of handlers) fn({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, target, preventDefault() { prevented = true; }, ...extra }); return { count: sent.length - before, key: sent.at(-1), prevented }; };
+        const press = (key, code, extra = {}) => {
+          const before = sent.length;
+          const target = { closest: (sel) => extra.input && sel.includes('input') ? {} : null };
+          const event = { key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, target,
+            preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...extra };
+          for (const fn of handlers) fn(event);
+          return { count: sent.length - before, key: sent.at(-1), prevented: event.defaultPrevented };
+        };
         return press;
       };
       const press = frameWindow();
@@ -75,6 +82,9 @@ try {
       assert.equal(press('S', 'KeyS', { shiftKey: true }).count, 0);
       assert.equal(press('ArrowDown', 'ArrowDown').prevented, true);
       assert.equal(press('1', 'Digit1', { metaKey: true }).count, 1);
+      assert.equal(press('Process', 'Digit2', { metaKey: true, input: true, isComposing: true }).count, 1);
+      assert.equal(press('3', 'Numpad3', { ctrlKey: true, input: true }).count, 1);
+      assert.equal(press('2', 'Digit2', { metaKey: true, shiftKey: true, input: true }).count, 0);
       for (const [key, code, extra] of [[' ', 'Space', {}], ['PageDown', 'PageDown', {}], ['c', 'KeyC', { metaKey: true }], ['x', 'KeyX', {}], ['m', 'KeyM', { input: true }]]) {
         const result = press(key, code, extra); assert.equal(result.count, 0, `${code} stays in the copy`); assert.equal(result.prevented, false);
       }

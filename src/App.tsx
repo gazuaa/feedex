@@ -76,7 +76,7 @@ import { readDevicePreferences, saveDevicePreferences, readFeedPreference, saveF
 import { useListAnchor } from './client/listAnchor';
 import { nativeNotificationBridge } from './client/nativeNotifications';
 import { notifyNewArticles, useLocalNotifications } from './client/localNotifications';
-import { shortcutKey } from './client/shortcutKey';
+import { listenLibraryTabShortcut, shortcutKey } from './client/shortcutKey';
 import { compileArticleBlocks, useArticleBlocks, useArticleBlockAccountSync, useArticleBlockRevision, syncArticleBlocks, visibleArticleNeighbors } from './client/articleBlocks';
 import { RssBuilderEditor } from './components/RssBuilderEditor';
 import { FeedHistoryDialog } from './components/FeedHistoryDialog';
@@ -929,6 +929,23 @@ export const App: React.FC = () => {
     handleSelectDesktopScope(activeScope === 'saved' ? 'all' : activeScope, activeFolderId, activeFeedId, tab, true);
   };
 
+  const selectMobileTab = (tab: LibraryTab) => { setSavedOnly(false); handleSelectLibraryTab(tab, true); setMobileSidebarOpen(false); };
+  // 하단 탭은 다른 목록을 여는 대신 화면에 보이는 것을 거른다. 보관함에서는 피드마다
+  // 보여 줄 개수를 바꾸고, 폴더나 피드 안에서는 그 목록을 거른다.
+  const applyMobileFilter = (tab: LibraryTab) => {
+    if (activeScope === 'saved') setActiveScope('all');
+    const unread = tab === 'unread';
+    setSavedOnly(tab === 'saved');
+    if (tab !== 'saved' && unread !== unreadOnly) {
+      setUnreadOnly(unread);
+      savePreferences({ unreadOnly: unread });
+    }
+  };
+  const filterMobileList = (tab: LibraryTab) => {
+    if (activeScope === 'folder' || activeScope === 'feed') applyMobileFilter(tab);
+    else selectMobileTab(tab);
+  };
+
   const updateOneArticleState = useCallback(
     async (
       article: ArticleItem,
@@ -1690,6 +1707,11 @@ export const App: React.FC = () => {
   // 글 사본(sandbox 프레임) 안에서 누른 단축키도 아래 처리로 받는다.
   useEffect(() => listenFrameKeys(), []);
 
+  const selectTabByShortcut = !isMobile ? handleSelectDesktopTab : mobileSidebarOpen ? applyMobileFilter : filterMobileList;
+  useEffect(() => {
+    if (user && !inNativeSignInWindow()) return listenLibraryTabShortcut(selectTabByShortcut);
+  }, [user, selectTabByShortcut]);
+
   // 전체 키보드 단축키 (↑/↓/M/S/H/R/A/Q/W/C/O/ESC)
   useEffect(() => {
     if (!user || markReadTarget) return;
@@ -1705,25 +1727,6 @@ export const App: React.FC = () => {
           target.isContentEditable)
       ) {
         return;
-      }
-
-      // 전체 | 안 읽음 | 저장 탭 전환 단축키 (Cmd+1 / Cmd+2 / Cmd+3, Windows/Linux는 Ctrl+1 / Ctrl+2 / Ctrl+3)
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
-        if (e.key === '1' || e.code === 'Digit1') {
-          e.preventDefault();
-          handleSelectDesktopTab('all');
-          return;
-        }
-        if (e.key === '2' || e.code === 'Digit2') {
-          e.preventDefault();
-          handleSelectDesktopTab('unread');
-          return;
-        }
-        if (e.key === '3' || e.code === 'Digit3') {
-          e.preventDefault();
-          handleSelectDesktopTab('saved');
-          return;
-        }
       }
 
       // 한글 자판에서도 글자 단축키는 키 자리를 따른다.
@@ -1780,7 +1783,6 @@ export const App: React.FC = () => {
     handleToggleSaved,
     handleRefreshFeeds,
     handleCopyLink,
-    handleSelectDesktopTab,
   ]);
 
   const headerInfo = useMemo(() => {
@@ -1845,22 +1847,6 @@ export const App: React.FC = () => {
   const isDark = theme === 'dark';
   const mobileTab: LibraryTab = activeScope === 'saved' || savedOnly ? 'saved' : unreadOnly ? 'unread' : 'all';
   const openMobileDiscover = (tab: 'curated' | 'opml' = 'curated') => { setDiscoverTab(tab); setDiscoverOpen(true); };
-  const selectMobileTab = (tab: LibraryTab) => { setSavedOnly(false); handleSelectLibraryTab(tab, true); setMobileSidebarOpen(false); };
-  // 하단 탭은 다른 목록을 여는 대신 화면에 보이는 것을 거른다. 보관함에서는 피드마다
-  // 보여 줄 개수를 바꾸고, 폴더나 피드 안에서는 그 목록을 거른다.
-  const applyMobileFilter = (tab: LibraryTab) => {
-    if (activeScope === 'saved') setActiveScope('all');
-    const unread = tab === 'unread';
-    setSavedOnly(tab === 'saved');
-    if (tab !== 'saved' && unread !== unreadOnly) {
-      setUnreadOnly(unread);
-      savePreferences({ unreadOnly: unread });
-    }
-  };
-  const filterMobileList = (tab: LibraryTab) => {
-    if (activeScope === 'folder' || activeScope === 'feed') applyMobileFilter(tab);
-    else selectMobileTab(tab);
-  };
   const onManageArticleBlocks = () => setBlockDialog({ accountId: user.id, article: null });
   const mobileSettings = { syncStatus, theme: themePreference, onChangeTheme: handleChangeTheme, layout, onChangeLayout: handleChangeLayout, onOpenOpml: () => openMobileDiscover('opml'), sort: articleSort, onChangeSort: setArticleSort, markReadOnScroll, onChangeMarkReadOnScroll: handleChangeMarkReadOnScroll, autoRefreshMinutes, onChangeAutoRefreshMinutes: handleChangeAutoRefreshMinutes, accountId: user.id, onManageArticleBlocks };
 

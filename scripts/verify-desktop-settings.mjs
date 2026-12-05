@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
+import { JSDOM } from 'jsdom';
 
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'silent' });
 const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -55,7 +56,7 @@ try {
   assert.equal((await update({ theme: 'dark' })).autoRefreshMinutes, 1, 'one-minute refresh survives other preference changes');
   assert.equal((await update({ autoRefreshMinutes: 0 })).autoRefreshMinutes, 0, 'manual refresh is retained');
 
-  const { shortcutKey } = await vite.ssrLoadModule('/src/client/shortcutKey.ts');
+  const { listenLibraryTabShortcut, shortcutKey } = await vite.ssrLoadModule('/src/client/shortcutKey.ts');
   assert.equal(shortcutKey({ key: 'A', code: 'KeyA' }), 'a');
   assert.equal(shortcutKey({ key: 'ㅁ', code: 'KeyA' }), 'a', 'a Hangul layout keeps A on its key');
   assert.equal(shortcutKey({ key: 'ㅊ', code: 'KeyC' }), 'c');
@@ -64,6 +65,31 @@ try {
   assert.equal(shortcutKey({ key: 'ArrowDown', code: 'ArrowDown' }), 'ArrowDown');
   assert.equal(shortcutKey({ key: 'Escape', code: 'Escape' }), 'Escape');
   assert.equal(shortcutKey({ key: '1', code: 'Digit1' }), '1');
+  const { window: keyboardWindow } = new JSDOM('<dialog open><input value="검색 중"><textarea>작성 중</textarea></dialog>');
+  try {
+    const tabs = [];
+    const unbind = listenLibraryTabShortcut(tab => tabs.push(tab), keyboardWindow);
+    const input = keyboardWindow.document.querySelector('input');
+    const textarea = keyboardWindow.document.querySelector('textarea');
+    const press = (target, options) => {
+      const event = new keyboardWindow.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...options });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let reachedField = 0;
+    input.addEventListener('keydown', event => { reachedField++; event.stopPropagation(); });
+    input.focus();
+    assert.equal(press(input, { code: 'Digit2', key: '2', metaKey: true }), true);
+    assert.equal(press(input, { code: 'Digit1', key: 'Process', metaKey: true, isComposing: true }), true);
+    assert.equal(press(textarea, { code: 'Numpad3', key: '3', ctrlKey: true }), true);
+    assert.equal(press(input, { code: 'Digit1', key: '1', metaKey: true, shiftKey: true }), false);
+    assert.equal(press(input, { code: 'Digit2', key: '2' }), false);
+    assert.equal(reachedField, 2);
+    assert.deepEqual(tabs, ['unread', 'all', 'saved']);
+    assert.equal(input.value, '검색 중');
+    unbind();
+    assert.equal(press(input, { code: 'Digit2', key: '2', metaKey: true }), false);
+  } finally { keyboardWindow.close(); }
   console.log('PASS: account-scoped folder persistence and first paint; refresh interval settings/defaults; visible-only scheduling, overlap prevention, cleanup and manual mode; shortcut letters under Hangul and Latin layouts.');
 } finally {
   if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage); else delete globalThis.localStorage;

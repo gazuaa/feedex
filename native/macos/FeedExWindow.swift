@@ -224,6 +224,9 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
     }
 
     func reloadApp() { app.reload() }
+    func selectLibraryTab(_ number: Int) {
+        app.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: '\(number)', code: 'Digit\(number)', metaKey: true, cancelable: true }))")
+    }
     func articleBack() { if !article.isHidden { article.goBack() } }
     func articleForward() { if !article.isHidden { article.goForward() } }
 

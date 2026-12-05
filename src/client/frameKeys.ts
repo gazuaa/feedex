@@ -1,7 +1,25 @@
 // 글 웹 사본과 X 글 화면은 sandbox 프레임이라, 글을 한 번 누르면 키 입력이 앱(window)까지 오지 않는다.
 // 사본 안에서 앱 단축키(↑/↓/Esc/M/S/H/R/A/Q/W/C/O, Cmd·Ctrl+1/2/3)만 골라 부모에 넘기고, 부모는 같은 키를 window에 다시 보낸다.
 // 그 밖의 키(스페이스·PageDown 스크롤, Cmd+C 복사 등)는 사본에 그대로 둔다. 사본이 겹쳐 그려져도 한 번만 넘긴다.
-export const FRAME_KEY_SCRIPT = `if(!window.sfeedKeys){window.sfeedKeys=1;addEventListener('keydown',e=>{if(e.defaultPrevented||e.isComposing)return;const t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return;const m=e.metaKey||e.ctrlKey,l=(/^Key([A-Z])$/.exec(e.code)||[])[1]?.toLowerCase()||(/^[a-z]$/i.test(e.key)?e.key.toLowerCase():'');const ok=m?!e.altKey&&!e.shiftKey&&/^Digit[123]$/.test(e.code):!e.altKey&&(e.key==='Escape'||((e.key==='ArrowUp'||e.key==='ArrowDown')&&!e.shiftKey)||(!e.shiftKey&&l!==''&&'msrhaqwco'.includes(l)));if(!ok)return;e.preventDefault();parent.postMessage({sfeedKey:{key:e.key,code:e.code,metaKey:e.metaKey,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey}},'*')})}`;
+export const FRAME_KEY_SCRIPT = `if (!window.sfeedKeys) {
+  window.sfeedKeys = 1;
+  const sendKey = e => {
+    e.preventDefault();
+    parent.postMessage({ sfeedKey: { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey } }, '*');
+  };
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    if (!/^Digit[123]$/.test(e.code) && !/^[123]$/.test(e.key)) return;
+    e.stopPropagation();
+    sendKey(e);
+  }, true);
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return;
+    const letter = /^Key([A-Z])$/.exec(e.code)?.[1]?.toLowerCase() || (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : '');
+    if (e.key === 'Escape' || (!e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || (letter && 'msrhaqwco'.includes(letter))))) sendKey(e);
+  });
+}`;
 
 interface ForwardedKey { key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }
 

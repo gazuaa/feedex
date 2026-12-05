@@ -75,6 +75,9 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
             (NativeLanguage.text("붙여넣기", "Paste"), #selector(NSText.paste(_:)), "v", nil), (NativeLanguage.text("모두 선택", "Select All"), #selector(NSText.selectAll(_:)), "a", nil)
         ])
         item(NativeLanguage.text("보기", "View"), [
+            (NativeLanguage.text("전체 글", "All Articles"), #selector(selectLibraryTab(_:)), "1", self),
+            (NativeLanguage.text("안 읽은 글", "Unread Articles"), #selector(selectLibraryTab(_:)), "2", self),
+            (NativeLanguage.text("저장한 글", "Saved Articles"), #selector(selectLibraryTab(_:)), "3", self),
             (NativeLanguage.text("feedex 새로고침", "Reload feedex"), #selector(reloadMain), "r", self),
             (NativeLanguage.text("앱 화면 확대", "Zoom In"), #selector(enlargeApp), "+", self),
             (NativeLanguage.text("앱 화면 축소", "Zoom Out"), #selector(shrinkApp), "-", self),
@@ -83,7 +86,7 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
             (NativeLanguage.text("원문 앞으로", "Forward in Article"), #selector(articleForward), "]", self)
         ])
         item(NativeLanguage.text("창", "Window"), [
-            (NativeLanguage.text("feedex 창 보기", "Show feedex Window"), #selector(showMainFromMenu), "1", self),
+            (NativeLanguage.text("feedex 창 보기", "Show feedex Window"), #selector(showMainFromMenu), "", self),
             (NativeLanguage.text("창 닫기", "Close Window"), #selector(NSWindow.performClose(_:)), "w", nil)
         ])
         return menu
@@ -96,6 +99,12 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
     @objc private func articleBack() { main?.articleBack() }
     @objc private func articleForward() { main?.articleForward() }
     @objc private func showMainFromMenu() { showMain() }
+    // 원문 화면이 키 입력을 받는 동안에도 메인 화면의 탭을 바꾼다.
+    @objc private func selectLibraryTab(_ sender: NSMenuItem) {
+        guard let number = Int(sender.keyEquivalent), (1...3).contains(number) else { return }
+        if main?.window?.isKeyWindow != true { showMain() }
+        main?.selectLibraryTab(number)
+    }
 
     private func showMain() {
         let window = main ?? {
