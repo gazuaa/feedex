@@ -259,6 +259,42 @@ try {
     delete doc.body; delete doc.createElement;
   }
   unbindForward();
+  // 뒤로 가며 닫힌 글 화면을 복사해 두고, 그 화면으로 앞으로 밀면 판에 사본이 보인다.
+  {
+    let position = 3, readers = [];
+    const sheets = [];
+    doc.body = { appendChild: (node) => sheets.push(node) };
+    doc.createElement = () => ({ style: {}, children: [], setAttribute() {}, appendChild(child) { this.children.push(child); }, remove() { this.removed = true; } });
+    const element = (attributes = {}) => ({ attributes, hasAttribute(name) { return name in this.attributes; }, getAttribute(name) { return this.attributes[name] ?? null; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
+    const frame = element({ srcdoc: '<p>reply</p>', sandbox: 'allow-scripts' }), site = element({ src: 'https://example.com/' });
+    const copy = { ...element(), style: { removeProperty() {} }, querySelectorAll: (selector) => selector === 'iframe' ? [frame, site] : [] };
+    const reader = { closest: () => null, cloneNode: () => copy, querySelectorAll: (selector) => selector === 'iframe' ? [{}, {}] : [] };
+    const savedAll = doc.querySelectorAll, savedStyle = view.getComputedStyle;
+    doc.querySelectorAll = (selector) => selector === '.feedex-article-reader' ? readers : [];
+    view.getComputedStyle = (node) => ({ overflowX: 'visible', position: 'fixed', colorScheme: 'dark' });
+    const unbindCopy = bindSwipeBack(doc, { canGoBack: () => false, back() {}, canGoForward: () => true, forward() {}, position: () => position, positionOf: (state) => state?.index ?? null });
+    const pop = (index) => { const event = new Event('popstate'); Object.defineProperty(event, 'state', { value: { index } }); view.dispatchEvent(event); position = index; };
+    readers = [reader]; pop(2); readers = [];
+    touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
+    assert.equal(sheets.at(-1).children[0], copy, 'the forward sheet shows a copy of the screen left by going back');
+    assert.equal(copy.attributes.inert, '', 'the copy cannot be used');
+    assert.equal(frame.attributes.sandbox, '', 'framed copies draw without scripts');
+    assert.match(frame.attributes.srcdoc, /<html data-sfeed-theme="dark">$/, 'framed copies keep the app theme');
+    assert.equal(site.hasAttribute('src'), false, 'a live site is not loaded again');
+    touch('touchend', 235, 302, 600);
+    // 앞으로 간 뒤에는 그 자리에 사본이 없고, 글 위에 쌓인 화면(X 글 등)이 닫힐 때는 복사하지 않는다.
+    pop(3); pop(2);
+    touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
+    assert.equal(sheets.at(-1).children.length, 0, 'no copy is kept for a screen that was not open');
+    touch('touchend', 235, 302, 600);
+    position = 3; readers = [reader, reader]; pop(2); readers = [];
+    touch('touchstart', 240, 300, 0); touch('touchmove', 140, 302, 100);
+    assert.equal(sheets.at(-1).children.length, 0, 'closing a screen stacked over an article is not copied');
+    touch('touchend', 235, 302, 600);
+    unbindCopy();
+    doc.querySelectorAll = savedAll; view.getComputedStyle = savedStyle;
+    delete doc.body; delete doc.createElement;
+  }
 
   const { app } = await vite.ssrLoadModule('/src/server/app.ts');
   const { LocalD1Database } = await vite.ssrLoadModule('/src/server/localD1.ts');

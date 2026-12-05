@@ -20,6 +20,9 @@ export interface SwipeNavigation {
   forward?(): void;
   /** 목록에서 뒤로 가는 곳: 보관함 또는 목록의 이전 상태. */
   backTarget?(): 'library' | 'other';
+  /** 지금 기록 번호와, 기록 상태가 가리키는 번호. 앞으로 갈 화면의 사본을 찾는 데 쓴다. */
+  position?(): number;
+  positionOf?(state: unknown): number | null;
 }
 
 // 떠나는 화면은 손가락을 따라가고, 돌아갈 화면은 iOS 내비게이션처럼
@@ -89,11 +92,47 @@ function present(document: Document, scene: SwipeScene) {
   return { width, place, clearUnder, clear };
 }
 
+/** 뒤로 가며 닫은 글 화면의 사본과, 가로로 넘기는 칸(웹 보기)의 위치(사본 안 요소 순서, 가로 위치). */
+interface ScreenCopy { node: HTMLElement; scrolls: Array<[number, number]> }
+
 /**
- * 앞으로 가기 밀기의 화면. 지금 화면은 iOS처럼 왼쪽으로 조금 밀리고, 다시 열 화면 자리에 빈 판이 오른쪽에서 손가락을 따라 들어온다.
- * 다시 열 화면은 기록을 옮긴 뒤에야 그려지므로 그 자리를 배경색 판으로 채우고, 새 화면이 그려지면 판을 걷어 낸다.
+ * 뒤로 가기로 닫히기 직전의 글 화면을 복사한다. 앞으로 가기 판이 이 사본을 보여 주어, 손가락을 따라 들어오는 판에 다시 열 글이 보인다.
+ * 글 위에 쌓인 화면(X 글 등)이 닫힐 때는 복사하지 않는다. 앞으로 가도 그 화면이 다시 열리지 않기 때문이다.
+ * 앞으로 가서 다시 열린 글은 맨 위에서 시작하므로, 사본도 세로 스크롤과 스크롤로 숨긴 막대를 처음 모습으로 둔다. 판을 걷을 때 화면이 튀지 않는다.
+ * 사본 프레임은 스크립트 없이 그린다. 바깥 사이트를 그대로 띄운 프레임은 다시 불러오지 않도록 비워 둔다.
  */
-function presentForward(document: Document) {
+function copyScreen(document: Document): ScreenCopy | null {
+  const view = document.defaultView;
+  const readers = Array.from(document.querySelectorAll<HTMLElement>('.feedex-article-reader')).filter((node) => !node.closest('[inert], .feedex-forward-sheet'));
+  const reader = readers.at(-1);
+  if (!view || !reader || readers.length > 1 || document.querySelector('.feedex-article-reader[inert], [inert] .feedex-article-reader') || view.getComputedStyle(reader).position !== 'fixed') return null;
+  const scrolls: Array<[number, number]> = [];
+  Array.from(reader.querySelectorAll<HTMLElement>('*')).forEach((element, index) => { if (element.scrollLeft > 0) scrolls.push([index, element.scrollLeft]); });
+  const node = reader.cloneNode(true) as HTMLElement;
+  for (const property of ['transform', 'transition', 'will-change', 'box-shadow', 'z-index']) node.style.removeProperty(property);
+  const frames = Array.from(reader.querySelectorAll('iframe'));
+  for (const element of node.querySelectorAll('[data-scroll-hidden], [data-sliding]')) { element.removeAttribute('data-scroll-hidden'); element.removeAttribute('data-sliding'); }
+  Array.from(node.querySelectorAll('iframe')).forEach((frame, index) => {
+    const source = frames[index];
+    if (!source || !frame.hasAttribute('srcdoc')) { frame.removeAttribute('src'); return; }
+    frame.setAttribute('sandbox', '');
+    // 사본 테마는 프레임 스크립트가 html에 data-sfeed-theme를 붙여 정한다(copyTheme.ts). 스크립트 없이 같게 하려고
+    // 문서 끝에 html 시작 태그를 덧붙인다. 파서는 이 태그의 속성을 이미 있는 html 요소에 더한다.
+    const theme = /dark/.test(view.getComputedStyle(source).colorScheme) ? 'dark' : 'light';
+    frame.setAttribute('srcdoc', `${frame.getAttribute('srcdoc') ?? ''}<html data-sfeed-theme="${theme}">`);
+  });
+  for (const media of node.querySelectorAll<HTMLMediaElement>('video, audio')) { media.removeAttribute('autoplay'); media.preload = 'none'; }
+  node.setAttribute('inert', '');
+  node.setAttribute('aria-hidden', 'true');
+  return { node, scrolls };
+}
+
+/**
+ * 앞으로 가기 밀기의 화면. 지금 화면은 iOS처럼 왼쪽으로 조금 밀리고, 다시 열 화면 자리의 판이 오른쪽에서 손가락을 따라 들어온다.
+ * 다시 열 화면은 기록을 옮긴 뒤에야 그려지므로, 뒤로 갈 때 복사해 둔 그 화면(copy)을 판에 그린다. 사본이 없으면 배경색 판만 보인다.
+ * 새 화면이 그려지면 판을 걷어 낸다.
+ */
+function presentForward(document: Document, copy?: ScreenCopy | null) {
   const view = document.defaultView;
   if (!view || !document.body || view.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return null;
   const width = view.innerWidth || 1;
@@ -107,6 +146,11 @@ function presentForward(document: Document) {
   // 글 화면(z-50) 위, 대화상자 아래에 둔다.
   sheet.style.cssText = `position:fixed;inset:0;z-index:55;pointer-events:none;background:var(--feedex-background,#fff);box-shadow:-6px 0 24px rgba(15,23,42,.16);will-change:transform;transform:translate3d(${width}px,0,0)`;
   document.body.appendChild(sheet);
+  if (copy) {
+    sheet.appendChild(copy.node);
+    const elements = copy.node.querySelectorAll<HTMLElement>('*');
+    for (const [index, left] of copy.scrolls) if (elements[index]) elements[index].scrollLeft = left;
+  }
   for (const node of nodes) { node.style.willChange = 'transform'; node.style.transition = 'none'; }
   /** `dx`는 손가락이 왼쪽으로 간 거리(음수)다. */
   const place = (dx: number, animate: boolean) => {
@@ -149,6 +193,9 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
   let forwardStage: ReturnType<typeof presentForward> = null;
   let stage: ReturnType<typeof present> | null = null;
   let settling = false;
+  // 뒤로 가며 닫은 글 화면의 사본(기록 번호별).
+  const copies = new Map<number, ScreenCopy>();
+  const nextCopy = () => { const position = navigation.position?.(); return position === undefined ? null : copies.get(position + 1) ?? null; };
   // 기록이 바뀐 횟수와 이번 밀기를 시작할 때의 값. 홈 화면 앱에서는 iOS의 뒤로 가기 밀기가 같은 손짓으로
   // 함께 움직일 수 있어, 그쪽이 먼저 뒤로 갔으면 여기서 또 가지 않는다. 두 번 가면 목록을 지나 보관함이 열린다.
   let pops = 0, gesturePops = 0;
@@ -245,7 +292,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     if (!claimed && !forwardClaimed && dx < -12) {
       if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { cancel(); return; }
       forwardClaimed = true;
-      forwardStage = presentForward(document);
+      forwardStage = presentForward(document, nextCopy());
     }
     if (forwardClaimed) {
       if (event.cancelable) event.preventDefault();
@@ -328,7 +375,7 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
         if (dx < -12) {
           if (!navigation.canGoForward?.() || -dx <= dy * 1.8) { reset(); return; }
           frameForward = true;
-          forwardStage = presentForward(document);
+          forwardStage = presentForward(document, nextCopy());
         }
       }
       // 프레임 너비 기준 거리를 앱 화면 너비로 옮겨 판이 손가락을 따라가게 한다.
@@ -345,6 +392,19 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     }
   };
   view.addEventListener('message', frameTouch);
+  // 기록이 바뀌는 순간(화면이 아직 바뀌기 전)에 떠나는 글 화면을 복사한다. 기록 처리보다 먼저 받도록 navigation.ts가 이 함수를 먼저 붙인다.
+  const remember = (event: PopStateEvent) => {
+    const from = navigation.position?.(), to = navigation.positionOf?.(event.state);
+    if (from === undefined) return;
+    copies.delete(from);
+    if (to === null || to === undefined || to >= from) return;
+    const copy = copyScreen(document);
+    if (!copy) return;
+    copies.set(from, copy);
+    // 오래된 사본은 몇 개만 남긴다.
+    for (const key of copies.keys()) { if (copies.size <= 3) break; copies.delete(key); }
+  };
+  view.addEventListener('popstate', remember, true);
   document.addEventListener('touchstart', begin, { passive: true, capture: true });
   document.addEventListener('touchmove', move, { passive: false, capture: true });
   document.addEventListener('touchend', end, { passive: false, capture: true });
@@ -359,6 +419,8 @@ export function bindSwipeBack(document: Document, navigation: SwipeNavigation) {
     document.removeEventListener('touchcancel', abort, { capture: true });
     view.removeEventListener('popstate', historyChanged);
     view.removeEventListener('message', frameTouch);
+    view.removeEventListener('popstate', remember, true);
+    copies.clear();
     stage?.clear();
     stage = null;
     forwardStage?.clear();

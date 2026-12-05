@@ -186,6 +186,8 @@ export class MobileNavigation {
     }
     this.history.go(-1);
   }
+  position() { return this.current.index; }
+  positionOf(state: unknown) { return this.read(state)?.index ?? null; }
   canGoForward() { return this.current.index < this.furthest && !this.restoring && !this.readerReturn; }
   forward() { if (this.canGoForward()) this.history.go(1); }
   cancelReaderReturn() {
@@ -270,8 +272,10 @@ export function useMobileNavigation(account: string | null, location: MobileLoca
     controller.current = navigation;
     activeNavigation = navigation;
     const pop = (event: PopStateEvent) => navigation.pop(event.state);
-    window.addEventListener('popstate', pop);
+    // 밀기 처리를 먼저 붙인다. 기록이 바뀔 때 떠나는 글 화면을 복사하려면 기록 처리가 화면을 바꾸기 전에 받아야 한다.
+    // 같은 창의 popstate는 붙인 순서대로 받는 브라우저가 있어, 잡는 단계로 붙이는 것만으로는 먼저 받지 못한다.
     const unbindSwipe = bindSwipeBack(document, navigation);
+    window.addEventListener('popstate', pop);
     return () => { navigation.retire(); navigation.cancelReaderReturn(); unbindSwipe(); window.removeEventListener('popstate', pop); controller.current = null; if (activeNavigation === navigation) activeNavigation = null; };
   }, [account]);
   useLayoutEffect(() => { controller.current?.record(location, latest.current.getScroll()); });
