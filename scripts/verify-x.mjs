@@ -520,6 +520,24 @@ try {
       assert.equal(post.sent[0]?.sfeedXPost, 'https://x.com/eastdakota/status/123', '글 링크는 그대로 글을 연다.');
       assert.deepEqual(click('https://x.com/eastdakota', { 'data-x-external': true }).sent, [], 'X에서 열기 링크는 가로채지 않는다.');
       assert.deepEqual(click('https://example.com/eastdakota').sent, [], '다른 사이트 링크는 가로채지 않는다.');
+      // 댓글은 링크가 아닌 곳(본문·빈 곳)을 눌러도 그 댓글을 연다. 본문 글은 불러오는 동안 미리 보여 줄 글자로 넘긴다.
+      {
+        const tap = ({ selected = '', inMedia = false, main = false } = {}) => {
+          const handlers = {}; const sent = [];
+          const savedSelection = globalThis.getSelection; globalThis.getSelection = () => selected;
+          new Function('addEventListener', 'parent', clickScript)((type, fn) => { handlers[type] = fn; }, { postMessage: (data) => sent.push(data) });
+          const node = (text) => ({ innerText: text });
+          const who = { querySelector: (sel) => sel === 'b' ? node('Agent J') : sel === 'span' ? node('@mib_jay') : null };
+          const reply = { querySelectorAll: (sel) => sel === '.body > .who a[href]' ? [{ href: 'https://x.com/mib_jay' }, { href: 'https://x.com/mib_jay/status/555#m' }] : [], querySelector: (sel) => sel === '.body > .who' ? who : sel === '.body > .text' ? node('The exchanges are manipulating') : null };
+          handlers.click({ button: 0, target: { closest: (sel) => sel === 'article.post:not(.main)' ? (main ? null : reply) : sel === 'video,audio,button,.media,.quote' && inMedia ? {} : null }, preventDefault: () => {} });
+          globalThis.getSelection = savedSelection;
+          return sent;
+        };
+        assert.deepEqual(tap(), [{ sfeedXPost: 'https://x.com/mib_jay/status/555', quoteText: 'The exchanges are manipulating', quoteName: 'Agent J', quoteHandle: 'mib_jay' }], '댓글 본문을 누르면 그 댓글을 연다.');
+        assert.deepEqual(tap({ selected: 'manipulating' }), [], '글자를 고르는 중이면 열지 않는다.');
+        assert.deepEqual(tap({ inMedia: true }), [], '영상·사진·인용 칸은 그 칸의 동작을 따른다.');
+        assert.deepEqual(tap({ main: true }), [], '보고 있는 글은 다시 열지 않는다.');
+      }
       // 아티클 카드는 카드를 단 글의 글쓴이를 함께 넘긴다(불러오는 동안 "@i"가 아니라 글쓴이를 보여 준다).
       {
         const handlers = {}; const sent = [];
