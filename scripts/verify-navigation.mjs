@@ -118,6 +118,32 @@ try {
     assert.equal(tabEntries.length, libraryStep, 'switching tabs in the library adds no back steps');
     go(1); assert.equal(tabLocation.feedId, 'news'); assert.equal(tabLocation.saved, false, 'a list reopened from the all tab drops the saved filter');
     go(1); assert.equal(tabLocation.feedId, 'other'); assert.equal(tabLocation.unread, false);
+    {
+      // 예전 판은 보관함에서 탭을 바꿀 때마다 기록 칸을 쌓았다. 그 칸들은 탭을 맞추면 지금 화면과 같으니 건너뛴다.
+      const stale = (index, location) => ({ sfeedNavigation: { version: 1, account: 'owner', index, location, list: location.library ? null : index, library: location.library ? null : index - 1, scroll: 0 } });
+      const oldEntries = [stale(0, library), stale(1, { ...library, unread: true }), stale(2, library), stale(3, { ...feed, library: false })];
+      let oldIndex = 3, oldLocation = feed;
+      const oldHistory = {
+        get length() { return oldEntries.length; }, get state() { return oldEntries[oldIndex]; },
+        replaceState(state) { oldEntries[oldIndex] = structuredClone(state); },
+        pushState(state) { oldEntries.splice(oldIndex + 1); oldEntries.push(structuredClone(state)); oldIndex++; },
+        go(delta) { oldIndex += delta; old.pop(this.state); },
+      };
+      const old = new MobileNavigation(oldHistory, 'owner', feed, (next) => { oldLocation = next; });
+      const move = (delta) => { oldHistory.go(delta); old.record(oldLocation); };
+      move(-1); assert.equal(oldIndex, 2); assert.equal(oldLocation.library, true);
+      move(-1); assert.equal(oldIndex, 0, 'going back passes over library steps that differ only by tab');
+      assert.equal(oldLocation.unread, false);
+      assert.equal(old.canGoBack(), false);
+      assert.equal(old.canGoForward(), true);
+      move(1); assert.equal(oldIndex, 3, 'going forward passes over them too'); assert.equal(oldLocation.feedId, 'news');
+      move(-1); assert.equal(oldIndex, 2);
+      assert.equal(old.canGoBack(), false, 'no swipe back when every earlier step shows the same screen');
+      old.record({ ...oldLocation, unread: true });
+      assert.equal(old.canGoForward(), true, 'the feed list ahead still differs');
+      move(1); assert.equal(oldIndex, 3); assert.equal(oldLocation.unread, true, 'the reopened list keeps the new tab');
+      assert.equal(old.canGoForward(), false);
+    }
     assert.deepEqual({ location, scroll, entries: entries.length, index, deferred: deferredBack }, before);
   }
   {

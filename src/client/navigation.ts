@@ -77,8 +77,11 @@ export class MobileNavigation {
   /** 지금 열려 있는 리더 안 화면들. 기록의 layer 깊이와 짝을 이룬다. */
   private layers: Layer[] = [];
   private layerPoppedAt = -Infinity;
-  /** 기록 칸 번호별로 그 칸에서 연 글 번호. 앞으로 가기 판이 다시 열릴 글을 미리 보여 주는 데 쓴다. */
-  private articles: Array<string | null> = [];
+  /**
+   * 이번 방문에서 본 기록 칸 번호별 위치와 화면 깊이. 앞으로 가기 판이 다시 열릴 글을 미리 보여 주고,
+   * 탭만 달라 지금 화면과 같아지는 칸을 건너뛰는 데 쓴다.
+   */
+  private steps: Array<{ location: MobileLocation; layer: number } | undefined> = [];
   constructor(private history: Pick<History, 'length' | 'state' | 'pushState' | 'replaceState' | 'go'>, private account: string, initial: MobileLocation, private restore: (location: MobileLocation, scroll: number) => void, startAtTop = false) {
     this.observed = initial;
     const saved = this.read(history.state);
@@ -99,15 +102,15 @@ export class MobileNavigation {
   private write(entry: Entry, push: boolean) {
     this.history[push ? 'pushState' : 'replaceState']({ ...this.history.state, [key]: entry }, '');
     this.current = entry;
-    if (push) this.articles.length = entry.index;
-    this.articles[entry.index] = entry.location.articleId;
+    if (push) this.steps.length = entry.index;
+    this.steps[entry.index] = { location: entry.location, layer: entry.layer ?? 0 };
     // 새 기록을 쌓으면 그 뒤의 앞으로 가기 기록은 브라우저가 지운다.
     if (push) this.furthest = entry.index;
     else this.furthest = Math.max(this.furthest, entry.index);
   }
   private apply(entry: Entry) {
     this.current = entry;
-    this.articles[entry.index] = entry.location.articleId;
+    this.steps[entry.index] = { location: entry.location, layer: entry.layer ?? 0 };
     // 비동기 popstate가 오기 전에 닫기 버튼이 React 상태를 먼저 바꿀 수 있다.
     // 그때 React는 같은 상태를 다시 그리지 않을 수 있으므로, 복원을 확인하려고
     // 다시 그릴 필요는 없다.
@@ -115,6 +118,7 @@ export class MobileNavigation {
     this.restore(entry.location, entry.scroll);
   }
   pop(state: unknown) {
+    const from = this.current;
     let entry = this.read(state);
     if (entry && !equal(entry.location, keepTab(entry.location, this.observed))) {
       entry = { ...entry, location: keepTab(entry.location, this.observed) };
@@ -150,6 +154,13 @@ export class MobileNavigation {
       entry = { ...entry, location: { ...entry.location, search: this.observed.search } };
       this.write(entry, false);
     }
+    // 탭만 바꾸던 예전 기록 칸은 탭을 지금 탭으로 맞추면 보이는 화면과 같다. 밀기가 헛돌지 않게 한 칸 더 간다.
+    if (entry && entry.index !== from.index && (entry.layer ?? 0) === (from.layer ?? 0) && equal(entry.location, this.observed) && equal(from.location, this.observed)) {
+      this.current = entry;
+      this.steps[entry.index] = { location: entry.location, layer: entry.layer ?? 0 };
+      if (goingBack ? entry.index > 0 : entry.index < this.furthest) this.history.go(goingBack ? -1 : 1);
+      return;
+    }
     if (entry) {
       this.apply(entry);
       if (goingBack) this.skipClosedLayers();
@@ -160,7 +171,19 @@ export class MobileNavigation {
       this.apply(safe);
     }
   }
-  canGoBack() { return this.current.index > 0 && !this.restoring && !this.readerReturn; }
+  canGoBack() { return this.current.index > 0 && !this.restoring && !this.readerReturn && this.nextDistinct(-1) !== null; }
+  /**
+   * 그 방향으로 가면 화면이 실제로 바뀌는 가장 가까운 기록 칸. 탭만 다른 칸은 건너뛴다.
+   * 이번 방문에서 못 본 칸은 무엇이 있는지 모르니 바뀐다고 본다. 바뀌는 칸이 없으면 null.
+   */
+  private nextDistinct(step: -1 | 1) {
+    const layer = this.current.layer ?? 0;
+    for (let index = this.current.index + step; step < 0 ? index >= 0 : index <= this.furthest; index += step) {
+      const seen = this.steps[index];
+      if (!seen || seen.layer !== layer || !equal(keepTab(seen.location, this.observed), this.observed)) return index;
+    }
+    return null;
+  }
   /**
    * 리더 안에서 연 화면 하나를 기록 한 칸으로 쌓는다. 화면의 뒤로 가기 단추와 밀기는 돌려준 back()으로
    * 기록을 한 칸 되돌리고, 실제로 닫는 일은 기록 이동(pop)에서 close()가 한다. release()는 화면이 기록 이동 없이
@@ -208,10 +231,11 @@ export class MobileNavigation {
   }
   /** 앞으로 가면 다시 열릴 글. 이번 방문에서 쓴 기록 칸마다 연 글 번호를 적어 둔다. */
   forwardArticle() {
-    const next = this.canGoForward() ? this.articles[this.current.index + 1] : null;
+    const index = this.canGoForward() ? this.nextDistinct(1) : null;
+    const next = index === null ? null : this.steps[index]?.location.articleId;
     return next && next !== this.current.location.articleId ? next : null;
   }
-  canGoForward() { return this.current.index < this.furthest && !this.restoring && !this.readerReturn; }
+  canGoForward() { return this.current.index < this.furthest && !this.restoring && !this.readerReturn && this.nextDistinct(1) !== null; }
   forward() { if (this.canGoForward()) this.history.go(1); }
   cancelReaderReturn() {
     clearTimeout(this.readerReturn?.timer);
