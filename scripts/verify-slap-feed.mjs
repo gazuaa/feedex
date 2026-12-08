@@ -232,6 +232,8 @@ try {
   assert.match(engArticle.contentHtml, /class="feedex-slap-preview"/);
   assert.match(engArticle.contentHtml, /v2\.4 Release Notes/);
   assert.match(engArticle.contentHtml, /📎 spec\.pdf/);
+  // 첨부 파일은 그 메시지를 Slap에서 여는 링크로 둔다.
+  assert.match(engArticle.contentHtml, /<a href="[^"]*#msg-[^"]*"[^>]*>📎 spec\.pdf<\/a>/);
   assert.equal(
     (engArticle.contentHtml.match(/https:\/\/example\.test\/release/g) || []).length,
     2,
@@ -550,6 +552,8 @@ try {
     assert.doesNotMatch(drawerHtml, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
     assert.doesNotMatch(drawerHtml, /<h1[^>]*>/, 'duplicate leading chat title is hidden');
     assert.match(drawerHtml, /스레드 답글|Thread reply/);
+    // 공유 링크 없는 짧은 메시지에는 요약 단추를 두지 않는다.
+    assert.doesNotMatch(drawerHtml, /aria-label="(?:요약|Summary)"/);
 
     // 공유 기사 링크가 있는 Slap 메시지는 리더·웹 보기를 모두 열어 앱 안에서 원문을 읽을 수 있다.
     const slapLinkDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
@@ -575,8 +579,10 @@ try {
     }));
     assert.match(slapLinkDrawer, /aria-label="(?:리더|Reader)"/);
     assert.match(slapLinkDrawer, /aria-label="(?:웹|Web)"/);
-    assert.match(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
+    // Slap 메시지의 주 단추는 늘 Slap에서 보기이고, 공유 링크는 보조 단추 '링크 열기'로 연다.
+    assert.doesNotMatch(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
     assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);
+    assert.match(slapLinkDrawer, /href="https:\/\/example\.test\/release"[^>]*>(?:<span>)?(?:링크 열기|Open link)/);
 
     // 공유 기사 링크를 리더 보기 모드로 열면 상단 Slap 컨텍스트 바와 되돌아가기 버튼이 보인다.
     const slapReaderContextHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {

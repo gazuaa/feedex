@@ -59,7 +59,7 @@ export interface SlapChannelFeedData {
   messages: SlapMessageInfo[];
 }
 
-/** FeedEx가 Slap 채널 구독을 식별하는 피드 주소. */
+/** feedex가 Slap 채널 구독을 식별하는 피드 주소. */
 export function slapChannelFeedUrl(teamId: string, channelId: string): string {
   return `${SLAP_FEED_PREFIX}${encodeURIComponent(teamId)}/${encodeURIComponent(channelId)}`;
 }

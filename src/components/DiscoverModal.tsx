@@ -45,6 +45,9 @@ interface DiscoverModalProps {
   folders: FolderItem[];
   subscriptions: SubscriptionItem[];
   onSubscribed: () => Promise<void>;
+  // Slap 탭에서 연결한 채널을 바로 열거나 연결을 해제할 때 쓴다.
+  onOpenScope?: (scope: 'folder' | 'feed', id: string) => void;
+  onUnsubscribe?: (subscriptionId: string) => Promise<void>;
   isDark: boolean;
 }
 
@@ -56,6 +59,8 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   folders,
   subscriptions,
   onSubscribed,
+  onOpenScope,
+  onUnsubscribe,
   isDark,
 }) => {
   const [tab, setTab] = useState<'curated' | 'opml' | 'x' | 'slap'>(initialTab);
@@ -359,7 +364,9 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
                 {t('피드 추가', 'Add feeds')}
               </h2>
               <p className="hidden sm:block text-xs text-slate-400">
-                {t('피드 이름이나 RSS·웹사이트 주소를 검색하고 미리본 뒤 구독하세요', 'Search a feed name or an RSS or website address, preview it, then subscribe')}
+                {tab === 'slap'
+                  ? t('참여 중인 Slap 채널을 골라 피드처럼 읽으세요', 'Pick Slap channels you belong to and read them like feeds')
+                  : t('피드 이름이나 RSS·웹사이트 주소를 검색하고 미리본 뒤 구독하세요', 'Search a feed name or an RSS or website address, preview it, then subscribe')}
               </p>
             </div>
           </div>
@@ -510,7 +517,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
           )}
 
           {tab === 'x' && xAllowed && <XFollowingImporter isDark={isDark} subscriptions={subscriptions} onBusyChange={setXImporting} onSubscribed={onSubscribed} />}
-          {tab === 'slap' && slapAllowed && <SlapChannelImporter isDark={isDark} subscriptions={subscriptions} onBusyChange={setSlapImporting} onSubscribed={onSubscribed} />}
+          {tab === 'slap' && slapAllowed && <SlapChannelImporter isDark={isDark} subscriptions={subscriptions} folders={folders} onBusyChange={setSlapImporting} onSubscribed={onSubscribed} onOpenScope={onOpenScope ? (scope, id) => { onOpenScope(scope, id); onClose(); } : undefined} onUnsubscribe={onUnsubscribe} />}
 
           {/* OPML 가져오기 / 내보내기 */}
           <div className={tab === 'opml' ? 'space-y-6' : 'hidden'}>

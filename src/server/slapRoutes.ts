@@ -49,10 +49,11 @@ slapRoutes.get('/channels', async (c) => {
     return c.json({ error: t('Slap 서비스가 연결되어 있지 않습니다.', 'Slap service binding is unavailable.') }, 503);
   }
   const result = await c.env.SLAP.listChannels(user.email);
-  return c.json(result);
+  // 워크스페이스가 없을 때 어떤 이메일로 찾았는지 화면에서 알려 주려고 함께 돌려준다.
+  return c.json({ ...result, email: user.email });
 });
 
-// 선택한 Slap 채널들을 FeedEx 구독으로 연결
+// 선택한 Slap 채널들을 feedex 구독으로 연결
 slapRoutes.post('/subscribe', async (c) => {
   const user = c.get('user');
   if (!c.env.SLAP?.readChannel) {

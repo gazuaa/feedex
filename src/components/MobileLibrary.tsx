@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Archive, ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, Pause, Play, Rss, Search, Trash2 } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, Pause, Play, Plus, Rss, Search, Trash2 } from 'lucide-react';
 import type { BootstrapResponse, FolderItem, SubscriptionItem, UserProfile } from '../client/api';
 import { MobileHeader, MobileDock, type LibraryTab, type MobileSettingsProps } from './MobileChrome';
 import { InstallCard } from './PwaInstall';
@@ -11,14 +11,14 @@ import { SlapLogo } from './SlapLogo';
 import { XLogo } from './XTimeline';
 import { t } from '../shared/i18n';
 
-export function MobileLibrary({ user, folders, subscriptions, counts, countTab, visible = true, onChangeCountTab, onSelectTab, onSelectFolder, onSelectFeed, onSearchArticles, onAdd, onRefresh, refreshing, syncing, onCreateFolder, onDeleteFolder, onUnsubscribe, onToggleUpdates, onLogout, ...settings }: MobileSettingsProps & {
+export function MobileLibrary({ user, folders, subscriptions, counts, countTab, visible = true, onChangeCountTab, onSelectTab, onSelectFolder, onSelectFeed, onSearchArticles, onAdd, onAddSlap, onRefresh, refreshing, syncing, onCreateFolder, onDeleteFolder, onUnsubscribe, onToggleUpdates, onLogout, ...settings }: MobileSettingsProps & {
   user: UserProfile; folders: FolderItem[]; subscriptions: SubscriptionItem[]; counts: BootstrapResponse['counts'];
   /** 폴더와 피드마다 보여 줄 개수. 하단 탭이 그 자리에서 바꾼다. */
   countTab: LibraryTab; onChangeCountTab: (tab: LibraryTab) => void;
   visible?: boolean;
   onSelectTab: (tab: LibraryTab) => void; onSelectFolder: (id: string) => void; onSelectFeed: (id: string) => void;
   /** 검색어로 전체 글을 찾는다. 보관함 검색창에서 엔터를 누르거나 '글 검색' 줄을 누르면 부른다. */
-  onSearchArticles?: (query: string) => void; onAdd: () => void; onRefresh: () => void; refreshing: boolean; syncing?: boolean; onCreateFolder: (name: string) => Promise<void>;
+  onSearchArticles?: (query: string) => void; onAdd: () => void; onAddSlap?: () => void; onRefresh: () => void; refreshing: boolean; syncing?: boolean; onCreateFolder: (name: string) => Promise<void>;
   /** 둘 다 무언가를 지우기 전에 확인을 받는다. */
   onDeleteFolder: (id: string) => void; onUnsubscribe: (subscriptionId: string, title: string) => void; onToggleUpdates: (feed: SubscriptionItem) => void; onLogout: () => void;
 }) {
@@ -59,7 +59,7 @@ export function MobileLibrary({ user, folders, subscriptions, counts, countTab, 
       {query.trim() && onSearchArticles && <><h2 className="feedex-mobile-section-title">{t('글', 'Articles')}</h2><div className="feedex-mobile-library-group"><button className="feedex-mobile-library-row" onClick={() => searchArticles(query)}><Search size={21} /><span>{t(`‘${query.trim()}’ 글 검색`, `Search articles for “${query.trim()}”`)}</span><ChevronRight size={17} style={{ marginLeft: 'auto' }} /></button></div></>}
       {!query.trim() && <><h2 className="feedex-mobile-section-title">{t('라이브러리', 'Library')}</h2><div className="feedex-mobile-library-group"><button className="feedex-mobile-library-row" onClick={() => onSelectTab(countTab)}><Archive size={21} /><span>{t('전체 글', 'All articles')}</span><span className="feedex-mobile-count">{total.toLocaleString()}</span><ChevronRight size={17} /></button></div></>}
       {xShown.length > 0 && <><h2 className="feedex-mobile-section-title feedex-mobile-x-title"><XLogo className="feedex-mobile-x-logo" />{t('X 계정', 'X accounts')}</h2><div className="feedex-mobile-library-group">{xShown.map(folderRow)}</div></>}
-      {(slapShown.length > 0 || slapUngrouped.length > 0) && <><h2 className="feedex-mobile-section-title feedex-mobile-x-title"><SlapLogo className="feedex-mobile-x-logo rounded-sm" />Slap</h2><div className="feedex-mobile-library-group">{slapShown.map(folderRow)}{slapUngrouped.map(feedRow)}</div></>}
+      {(slapShown.length > 0 || slapUngrouped.length > 0) && <><h2 className="feedex-mobile-section-title feedex-mobile-x-title"><SlapLogo className="feedex-mobile-x-logo rounded-sm" />Slap{onAddSlap && <button type="button" className="feedex-mobile-slap-add" aria-label={t('Slap 채널 추가', 'Add Slap channels')} onClick={onAddSlap}><Plus size={18} /></button>}</h2><div className="feedex-mobile-library-group">{slapShown.map(folderRow)}{slapUngrouped.map(feedRow)}</div></>}
       <div className="feedex-mobile-section-title"><h2>{query.trim() ? t('검색 결과', 'Results') : t('폴더', 'Folders')}</h2><span className="feedex-mobile-section-actions">{(folders.length > 0 || subscriptions.length > 0) && <button className="feedex-mobile-edit" aria-pressed={editing} onClick={() => setEditing((value) => !value)}>{editing ? t('완료', 'Done') : t('편집', 'Edit')}</button>}<button aria-label={t('폴더 추가', 'Add folder')} onClick={() => setNewFolder('')}><FolderPlus size={18} /></button></span></div>
       {newFolder !== null && <form className="feedex-mobile-new-folder" onSubmit={async (event) => { event.preventDefault(); if (!newFolder.trim() || creating) return; setCreating(true); setError(''); try { await onCreateFolder(newFolder.trim()); setNewFolder(null); } catch { setError(t('폴더를 만들지 못했습니다. 다시 시도해 주세요.', 'Could not create the folder. Please try again.')); } finally { setCreating(false); } }}><input aria-label={t('새 폴더 이름', 'New folder name')} placeholder={t('새 폴더 이름', 'New folder name')} value={newFolder} onChange={(event) => setNewFolder(event.target.value)} autoFocus /><button disabled={creating || !newFolder.trim()}>{t('추가', 'Add')}</button><button type="button" disabled={creating} onClick={() => setNewFolder(null)}>{t('취소', 'Cancel')}</button>{error && <p role="alert">{error}</p>}</form>}
       <div className="feedex-mobile-library-group">{shownFolders.filter((folder) => !xFolders.has(folder.id) && !slapFolders.has(folder.id)).map(folderRow)}</div>

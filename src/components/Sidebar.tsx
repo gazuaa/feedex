@@ -382,9 +382,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Slap 구역: Slap 채널만 담은 폴더와 미분류 채널 */}
           {(slapVisibleFolders.length > 0 || slapUncategorizedSubs.length > 0) && (
             <section aria-label="Slap">
-              <div className="flex items-center gap-1.5 px-2 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {/* 'Slap'은 이름이므로 다른 구역 머리처럼 대문자로 바꾸지 않는다. */}
+              <div className="flex items-center gap-1.5 px-2 mb-2 text-[11px] font-bold tracking-wide text-slate-400">
                 <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
                 <span>Slap ({totalSlapChannels})</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenDiscover('slap')}
+                  title={t('Slap 채널 추가', 'Add Slap channels')}
+                  className="ml-auto text-xs font-normal tracking-normal text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('채널 추가', 'Add channels')}</span>
+                </button>
               </div>
               <div className="space-y-1.5">
                 {slapVisibleFolders.map(folderBlock)}

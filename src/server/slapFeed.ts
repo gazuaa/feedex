@@ -174,6 +174,28 @@ function messagePublishedIso(ts: string): string {
   return new Date().toISOString();
 }
 
+/**
+ * 목록 제목·요약에 생 주소가 그대로 나오지 않게, 주소를 링크 미리보기 제목으로 바꾸고 없으면 사이트 이름만 남긴다.
+ */
+function readableLinks(text: string, previews: SlapMessageInfo['previews']): string {
+  const titles = new Map<string, string>();
+  for (const preview of previews) {
+    const href = safeHttpUrl(preview.url);
+    if (href && preview.title?.trim()) titles.set(href.replace(/\/$/, ''), preview.title.trim());
+  }
+  return text.replace(/https?:\/\/[^\s<>]+/g, (raw) => {
+    const href = safeHttpUrl(raw.replace(/[),.!?]+$/, ''));
+    if (!href) return raw;
+    const title = titles.get(href.replace(/\/$/, ''));
+    if (title) return title;
+    try {
+      return new URL(href).hostname.replace(/^www\./, '');
+    } catch {
+      return raw;
+    }
+  });
+}
+
 function messageTitle(msg: SlapMessageInfo): string {
   const trimmed = (msg.body || '').trim();
   const isBareUrl = /^<?https?:\/\/[^\s<>]+>?$/i.test(trimmed);
@@ -183,7 +205,7 @@ function messageTitle(msg: SlapMessageInfo): string {
   } else {
     headline = trimmed
       .split(/\r?\n/)
-      .map((line) => slapPlainText(line, 120))
+      .map((line) => readableLinks(slapPlainText(line, 400), msg.previews).trim())
       .find(Boolean) || '';
   }
   if (!headline) {
@@ -194,8 +216,9 @@ function messageTitle(msg: SlapMessageInfo): string {
 }
 
 function messageSummary(msg: SlapMessageInfo): string | null {
+  // 주소를 줄인 뒤에 길이를 자르도록 넉넉히 받는다.
   const parts = [
-    slapPlainText(msg.body, 220),
+    readableLinks(slapPlainText(msg.body, 400), msg.previews),
     msg.previews[0]?.description ? slapPlainText(msg.previews[0].description, 120) : '',
   ].filter(Boolean);
   const combined = parts.join(' — ');
@@ -219,7 +242,7 @@ function stripDuplicatePreviewUrls(body: string, previewUrls: ReadonlySet<string
     .join('\n');
 }
 
-/** Slap 채널 응답을 FeedEx `ParsedFeed`로 변환한다. */
+/** Slap 채널 응답을 feedex `ParsedFeed`로 변환한다. */
 export function slapChannelToParsedFeed(
   data: SlapChannelFeedData,
   env: Pick<Env, 'X_SETTINGS_SECRET'>,
@@ -276,7 +299,9 @@ export function slapChannelToParsedFeed(
     }
 
     if (otherFiles.length > 0) {
-      parts.push(`<ul class="feedex-slap-files">${otherFiles.map((file) => `<li>📎 ${escapeHtml(file.name)}</li>`).join('')}</ul>`);
+      // feedex는 파일을 직접 받지 않으므로, 누르면 그 메시지를 Slap에서 열어 파일을 받게 한다.
+      const messageUrl = slapMessageUrl(team.id, channel.id, msg.id);
+      parts.push(`<ul class="feedex-slap-files">${otherFiles.map((file) => `<li><a href="${escapeHtml(messageUrl)}" title="${escapeHtml(t('Slap에서 파일 열기', 'Open the file in Slap'))}">📎 ${escapeHtml(file.name)}</a></li>`).join('')}</ul>`);
     }
 
     let firstPreviewThumb: string | null = null;

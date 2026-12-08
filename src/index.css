@@ -470,6 +470,8 @@ aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-ar
   .feedex-mobile-library-row > svg.feedex-mobile-x-logo:first-child { width: 21px; height: 21px; padding: 2px; color: inherit; }
   .feedex-mobile-x-title { justify-content: flex-start; gap: 6px; }
   .feedex-mobile-x-title .feedex-mobile-x-logo { width: 12px; height: 12px; }
+  /* Slap 머리의 채널 추가 단추는 오른쪽 끝에 둔다. */
+  .feedex-mobile-x-title .feedex-mobile-slap-add { margin-left: auto; }
   .feedex-mobile-row-wrap { display: flex; align-items: center; }
   .feedex-mobile-row-wrap > .feedex-mobile-library-row { min-width: 0; flex: 1; }
   .feedex-mobile-delete { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin-right: 6px; border-radius: 12px; color: #f43f5e; cursor: pointer; }

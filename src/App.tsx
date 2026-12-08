@@ -1846,7 +1846,7 @@ export const App: React.FC = () => {
 
   const isDark = theme === 'dark';
   const mobileTab: LibraryTab = activeScope === 'saved' || savedOnly ? 'saved' : unreadOnly ? 'unread' : 'all';
-  const openMobileDiscover = (tab: 'curated' | 'opml' = 'curated') => { setDiscoverTab(tab); setDiscoverOpen(true); };
+  const openMobileDiscover = (tab: 'curated' | 'opml' | 'slap' = 'curated') => { setDiscoverTab(tab); setDiscoverOpen(true); };
   const onManageArticleBlocks = () => setBlockDialog({ accountId: user.id, article: null });
   const mobileSettings = { syncStatus, theme: themePreference, onChangeTheme: handleChangeTheme, layout, onChangeLayout: handleChangeLayout, onOpenOpml: () => openMobileDiscover('opml'), sort: articleSort, onChangeSort: setArticleSort, markReadOnScroll, onChangeMarkReadOnScroll: handleChangeMarkReadOnScroll, autoRefreshMinutes, onChangeAutoRefreshMinutes: handleChangeAutoRefreshMinutes, accountId: user.id, onManageArticleBlocks };
 
@@ -2142,7 +2142,7 @@ export const App: React.FC = () => {
       {builderEditor?.accountId === user.id && <RssBuilderEditor key={`${user.id}:${builderEditor.id}`} builderId={builderEditor.id} folders={folders} isDark={isDark} onClose={() => setBuilderEditor(null)} onSaved={async () => { readerCache?.touch(); await Promise.all([fetchBootstrap(), fetchArticles()]); }} />}
       {blockDialog?.accountId === user.id && <ArticleBlockDialog key={`${user.id}:${blockDialog.article?.id || 'manage'}`} accountId={user.id} article={blockDialog.article} articles={blockPreviewArticles} subscriptions={subscriptions} onClose={() => setBlockDialog(null)} onApplied={() => setNotice(t('차단 규칙을 저장했어요.', "Block rule saved."))} />}
 
-      {isMobile && <div className="feedex-mobile-library-host" data-open={mobileSidebarOpen || undefined}><MobileLibrary visible={mobileSidebarOpen} user={user} folders={folders} subscriptions={subscriptions} counts={counts} countTab={mobileTab} onChangeCountTab={applyMobileFilter} onSelectTab={selectMobileTab} onSelectFolder={(id) => { handleSelectScope('folder', id); setMobileSidebarOpen(false); }} onSelectFeed={(id) => { handleSelectScope('feed', null, id); setMobileSidebarOpen(false); }} onSearchArticles={(query) => { selectMobileTab(mobileTab); setSearchQuery(query); commitSearch(query); }} onAdd={() => openMobileDiscover()} onRefresh={handleRefreshFeeds} refreshing={refreshingFeeds} syncing={backgroundSyncs > 0} onCreateFolder={handleCreateFolder} onDeleteFolder={handleDeleteFolder} onUnsubscribe={handleUnsubscribe} onToggleUpdates={handleToggleFeedUpdates} onLogout={handleLogout} {...mobileSettings} /></div>}
+      {isMobile && <div className="feedex-mobile-library-host" data-open={mobileSidebarOpen || undefined}><MobileLibrary visible={mobileSidebarOpen} user={user} folders={folders} subscriptions={subscriptions} counts={counts} countTab={mobileTab} onChangeCountTab={applyMobileFilter} onSelectTab={selectMobileTab} onSelectFolder={(id) => { handleSelectScope('folder', id); setMobileSidebarOpen(false); }} onSelectFeed={(id) => { handleSelectScope('feed', null, id); setMobileSidebarOpen(false); }} onSearchArticles={(query) => { selectMobileTab(mobileTab); setSearchQuery(query); commitSearch(query); }} onAdd={() => openMobileDiscover()} onAddSlap={() => openMobileDiscover('slap')} onRefresh={handleRefreshFeeds} refreshing={refreshingFeeds} syncing={backgroundSyncs > 0} onCreateFolder={handleCreateFolder} onDeleteFolder={handleDeleteFolder} onUnsubscribe={handleUnsubscribe} onToggleUpdates={handleToggleFeedUpdates} onLogout={handleLogout} {...mobileSettings} /></div>}
       {isMobile && !selectedArticle && <PullRefreshIndicator distance={pullDistance} refreshing={refreshingFeeds} />}
       {!mobileSidebarOpen && !selectedArticle && <MobileDock hidden={chromeHidden} active={mobileTab} onSelect={filterMobileList} onRefresh={handleRefreshFeeds} refreshing={refreshingFeeds} syncing={backgroundSyncs > 0} onMarkAllRead={handleMarkAllRead} onAdd={() => openMobileDiscover()} />}
 
@@ -2240,6 +2240,19 @@ export const App: React.FC = () => {
         subscriptions={subscriptions}
         onSubscribed={async () => {
           readerCache?.touch();
+          await Promise.all([fetchBootstrap(), fetchArticles()]);
+        }}
+        onOpenScope={(scope, id) => {
+          if (scope === 'folder') handleSelectScope('folder', id);
+          else handleSelectScope('feed', null, id);
+        }}
+        onUnsubscribe={async (subscriptionId) => {
+          // Slap 창 안에서 바로 확인을 받으므로 삭제 확인 창을 거치지 않는다.
+          const feedId = subscriptions.find((sub) => sub.id === subscriptionId)?.feed_id;
+          readerCache?.touch();
+          await apiRequest(`/api/subscriptions/${subscriptionId}`, { method: 'DELETE' });
+          readerCache?.touch();
+          if (activeScope === 'feed' && feedId && activeFeedId === feedId) handleSelectScope('all', null, null);
           await Promise.all([fetchBootstrap(), fetchArticles()]);
         }}
         isDark={isDark}

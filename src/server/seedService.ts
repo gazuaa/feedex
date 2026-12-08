@@ -18,6 +18,7 @@ interface ExistingArticle {
   no_thumbnail: number;
   no_content: number;
   slap_content_html: string | null;
+  slap_title: string | null;
 }
 
 const FETCH_TIME_TOLERANCE_MS = 5 * 60_000;
@@ -133,7 +134,8 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     const rows = await db.prepare(
       `SELECT a.id,a.guid,a.published_at,a.created_at,d.source AS date_source,
               (a.thumbnail_url IS NULL OR a.thumbnail_url = '') AS no_thumbnail,a.content_html IS NULL AS no_content,
-              CASE WHEN a.guid LIKE 'slap:%' THEN a.content_html ELSE NULL END AS slap_content_html
+              CASE WHEN a.guid LIKE 'slap:%' THEN a.content_html ELSE NULL END AS slap_content_html,
+              CASE WHEN a.guid LIKE 'slap:%' THEN a.title ELSE NULL END AS slap_title
        FROM articles a LEFT JOIN article_date_checks d ON d.article_id=a.id WHERE a.feed_id = ? AND a.guid IN (${chunk.map(() => '?').join(', ')})`
     ).bind(feedId, ...chunk.map((article) => article.guid)).all<ExistingArticle>();
     for (const row of rows.results || []) existing.set(row.guid, row);
@@ -149,6 +151,8 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
       (Boolean(row.no_thumbnail) && Boolean(article.thumbnailUrl)) ||
       (Boolean(row.no_content) && Boolean(article.contentHtml)) ||
       (article.guid.startsWith('slap:') && Boolean(article.contentHtml) && row.slap_content_html !== article.contentHtml) ||
+      // Slap 제목 만드는 규칙이 바뀌면(예: 본문 속 주소를 링크 제목으로) 본문이 같아도 제목을 고쳐 쓴다.
+      (article.guid.startsWith('slap:') && Boolean(article.title) && row.slap_title !== article.title) ||
       (Boolean(article.originalPublishedAt) && row.published_at !== article.publishedAt) ||
       (row.date_source !== 'original' && needsDateRepair(row, article.publishedAt))
     );

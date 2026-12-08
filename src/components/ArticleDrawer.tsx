@@ -933,6 +933,13 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const slapReply = slapPost && article.title.startsWith('↳ ');
   const slapFeedActive = slapPost && mode === 'feed' && !showingXTranslation;
   const hideSlapTitle = slapFeedActive && !showTranslation && slapFeedHasDuplicateTitle(article, activeHtml);
+  // 리더 본문을 받는 중이거나 받지 못해 메시지 본문을 대신 보여 줄 때도 Slap 꾸밈을 그대로 쓴다.
+  const slapBodyStyled = slapPost && !showingXTranslation && !showTranslation && (mode === 'feed' || (mode === 'reader' && !showingReader));
+  // 공유 링크 없는 짧은 Slap 메시지는 요약할 거리가 없으므로 요약 단추를 숨긴다. 이미 만든 요약은 계속 열 수 있다.
+  const slapPlainLength = slapPost && !slapSourceUrl
+    ? (article.content_html || article.summary || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim().length
+    : Infinity;
+  const canSummarize = slapPlainLength >= 280 || Boolean(currentAiSummary) || aiOpen || summarizing;
   const slapThreadLabel = slapPost ? extractSlapThreadLabel(article.content_html) : null;
   const hasSlapPreviewCard = Boolean(article.content_html && /feedex-slap-preview/i.test(article.content_html));
   const openSlapSharedInApp = (href: string): boolean => {
@@ -1210,7 +1217,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               </div>
             </details>
             {/* AI 요약 버튼 */}
-            <button
+            {canSummarize && <button
               type="button"
               onClick={toggleAiSummary}
               aria-label={aiAction}
@@ -1228,7 +1235,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 <Sparkles className="w-3.5 h-3.5" />
               )}
               <span className="feedex-reader-control-label">{t('요약', 'Summary')}</span>
-            </button>
+            </button>}
           </div>
 
           {/* 본문 보기: 피드 본문 / 리더(전체 기사) / 웹 페이지 */}
@@ -1602,11 +1609,11 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               onOpenXPost={xPost || slapPost ? onOpenXPost : undefined}
               onOpenSharedUrl={slapFeedActive ? openSlapSharedInApp : undefined}
               xThread={showingXTranslation}
-              slapFeed={slapFeedActive && !showTranslation}
+              slapFeed={slapBodyStyled}
               base={article.url}
               title={showingXTranslation ? undefined : showTranslation ? translation!.title : showingReader ? article.title : undefined}
               style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
-              className={`feedex-article-content ${showingXTranslation ? 'feedex-x-translation ' : ''}${slapFeedActive && !showTranslation ? 'feedex-slap-feed ' : ''}${
+              className={`feedex-article-content ${showingXTranslation ? 'feedex-x-translation ' : ''}${slapBodyStyled ? 'feedex-slap-feed ' : ''}${
                 isDark ? 'text-slate-200' : 'text-slate-800'
               }`}
             />
@@ -1618,48 +1625,52 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               isDark ? 'border-slate-800' : 'border-slate-200'
             }`}
           >
-            <div className="text-xs text-slate-400">
-              {t('원문 출처', 'Source')}: <span className="font-medium">{article.feed_title}</span>
-            </div>
+            {slapPost ? (
+              <div className="text-xs text-slate-400 inline-flex items-center gap-1.5 min-w-0">
+                <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                <span className="truncate">Slap · <span className="font-medium">{article.feed_title}</span></span>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400">
+                {t('원문 출처', 'Source')}: <span className="font-medium">{article.feed_title}</span>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {slapPost && mode === 'feed' && slapSourceUrl && !hasSlapPreviewCard && (
                 <button
                   type="button"
                   onClick={() => chooseViewMode(xPost ? 'web' : 'reader')}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
                   {xPost ? <Globe className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                  <span>{xPost ? t('앱에서 X 원문 보기', 'View X post in app') : t('앱에서 원문 보기', 'View in app')}</span>
+                  <span>{xPost ? t('앱에서 X 원문 보기', 'View X post in app') : t('앱에서 링크 보기', 'View link in app')}</span>
                 </button>
               )}
-              <a
-                href={effectiveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={
-                  slapPost && slapSourceUrl && !hasSlapPreviewCard && mode === 'feed'
-                    ? `px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                        isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                      }`
-                    : 'px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition'
-                }
-              >
-                <span>{slapPost && !slapSourceUrl ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 보기', 'View on the original site')}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
               {slapPost && slapSourceUrl && (
                 <a
-                  href={article.url}
+                  href={slapSourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                     isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  <span>{t('Slap에서 보기', 'Open in Slap')}</span>
+                  <span>{t('링크 열기', 'Open link')}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}
+              {/* Slap 메시지는 늘 Slap 메시지 자체가 주 단추다. 공유 링크는 위의 보조 단추로 연다. */}
+              <a
+                href={slapPost ? article.url : effectiveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <span>{slapPost ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 보기', 'View on the original site')}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
             </div>
           </div>
         </div>
@@ -1704,7 +1715,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <button aria-label={t('이전 아티클', 'Previous article')} disabled={!hasPrev} onClick={() => onNavigateRelative('prev')}><ChevronLeft size={21} /></button>
             <button aria-label={t('다음 아티클', 'Next article')} disabled={!hasNext} onClick={() => onNavigateRelative('next')}><ChevronRight size={21} /></button>
             <button aria-label={t('글 공유', 'Share article')} aria-expanded={shareDialogOpen || mobileMenu === 'share'} onClick={openShare}><Share2 size={18} /></button>
-            <button aria-label={t('번역 및 AI 요약', 'Translation and AI summary')} aria-expanded={mobileMenu === 'assist'} onClick={() => setMobileMenu('assist')}>{translating || summarizing ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}</button>
+            <button aria-label={canSummarize ? t('번역 및 AI 요약', 'Translation and AI summary') : t('번역', 'Translation')} aria-expanded={mobileMenu === 'assist'} onClick={() => setMobileMenu('assist')}>{translating || summarizing ? <Loader2 size={19} className="animate-spin" /> : <Sparkles size={19} />}</button>
           </div>
         </nav>
         {shareDialogOpen && <ArticleShareMenu article={article} isDark={isDark} isMobile={isMobile} onClose={closeShareDialog} onCopyLink={copySharedArticle} onNotice={onNotice} />}
@@ -1712,16 +1723,16 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           <button type="button" className="feedex-reader-menu-backdrop" aria-label={t('메뉴 닫기', 'Close menu')} onClick={closeMobileMenu} />
           {mobileMenu === 'tools' ? <div className="feedex-mobile-reader-menu" aria-label={t('본문 도구', 'Article tools')}>
             {/* 위쪽 ... 메뉴에서도 요약을 바로 열 수 있게 맨 위에 둔다. 아래 막대의 번역·요약 메뉴와 같은 동작이다. */}
-            <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}>{summarizing ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}{aiAction}</button>
+            {canSummarize && <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}>{summarizing ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}{aiAction}</button>}
             {canOpenArticleInDeepL && <button onClick={() => { closeMobileMenu(); openArticleInDeepL(); }}><ExternalLink size={18} />{t('DeepL에서 번역', 'Translate in DeepL')}</button>}
             <button disabled={refreshing} onClick={() => { closeMobileMenu(); void refreshArticle(); }}><RotateCw size={18} className={refreshing ? 'animate-spin' : undefined} />{t('기사 새로고침', 'Refresh article')}</button>
             <p className="feedex-mobile-menu-label">{siteShown ? t('사이트 확대·축소', 'Site zoom') : t('글자 크기', 'Text size')}</p>
             {sizeControl('feedex-mobile-zoom')}
-            {slapPost && slapSourceUrl && <a href={slapSourceUrl} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{t('원문 사이트 열기', 'Open original site')}</a>}
+            {slapPost && slapSourceUrl && <a href={slapSourceUrl} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{t('링크 열기', 'Open link')}</a>}
             <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{slapPost ? t('Slap에서 열기', 'Open in Slap') : t('원문 사이트 열기', 'Open original site')}</a>
           </div> : mobileMenu === 'share' ? <ArticleShareMenu article={article} isDark={isDark} isMobile popover onClose={closeMobileMenu} onCopyLink={copySharedArticle} onNotice={onNotice} /> : <div className="feedex-mobile-reader-menu feedex-mobile-assist-menu" aria-label={t('번역 및 AI 요약', 'Translation and AI summary')}>
             <button aria-pressed={showTranslation} onClick={() => { closeMobileMenu(); toggleTranslation(); }}>{translating ? <Loader2 size={18} className="animate-spin" /> : <Languages size={18} />}{translateAction}</button>
-            <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}><Sparkles size={18} />{aiAction}</button>
+            {canSummarize && <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}><Sparkles size={18} />{aiAction}</button>}
           </div>}
         </>}
       </div>

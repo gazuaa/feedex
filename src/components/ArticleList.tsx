@@ -36,7 +36,25 @@ function slapArticleDisplay(article: ArticleItem) {
   const hideSummary = Boolean(
     isSlap && article.summary && prefix.length >= 6 && article.summary.startsWith(prefix),
   );
-  return { isSlap, slapReply, title, hideSummary };
+  // 대화는 누가 말했는지가 먼저라, Slap 메시지는 출처 앞에 보낸 사람을 둔다.
+  const sender = isSlap ? article.author?.trim() || null : null;
+  // 그림이 없는 메시지는 똑같은 Slap 로고 대신 보낸 사람 머리글자를 보여 준다.
+  const avatar = isSlap && !article.thumbnail_url;
+  return { isSlap, slapReply, title, hideSummary, sender, avatar };
+}
+
+const SLAP_AVATAR_COLORS = ['bg-emerald-600', 'bg-sky-600', 'bg-violet-600', 'bg-amber-600', 'bg-rose-600', 'bg-teal-600', 'bg-indigo-600', 'bg-fuchsia-600'];
+
+/** Slap 메시지를 보낸 사람의 머리글자 동그라미. 같은 이름은 늘 같은 색이다. */
+function SlapAvatar({ name, className = '' }: { name: string | null; className?: string }) {
+  const label = (name || 'Slap').trim();
+  let hash = 0;
+  for (const char of label) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return (
+    <div aria-hidden="true" className={`feedex-slap-avatar shrink-0 rounded-full flex items-center justify-center font-bold text-white ${SLAP_AVATAR_COLORS[hash % SLAP_AVATAR_COLORS.length]} ${className}`}>
+      {Array.from(label)[0]?.toUpperCase()}
+    </div>
+  );
 }
 // 가까운 글의 이미지를 찾는 동안에는 사이트 로고를 보여 준다.
 export function FeedLogo({ article }: { article: ArticleItem }) {
@@ -252,7 +270,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                       <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     )}
                     <span className="text-xs font-medium text-slate-400 truncate">
-                      {article.feed_title}
+                      {slap.sender ? `${slap.sender} · ${article.feed_title}` : article.feed_title}
                     </span>
                   </div>
 
@@ -358,7 +376,11 @@ export const ArticleList: React.FC<ArticleListProps> = ({
               <div>
                 {/* 표지 이미지 또는 그라데이션 띠 */}
                 <div className="h-44 w-full overflow-hidden relative bg-gradient-to-br from-slate-800 via-slate-900 to-emerald-950">
-                  <Thumbnail article={article} accountId={accountId} onUpdateArticleFields={onUpdateArticleFields} card />
+                  {slap.avatar ? (
+                    <div className="h-full w-full flex items-center justify-center"><SlapAvatar name={slap.sender} className="h-16 w-16 text-2xl" /></div>
+                  ) : (
+                    <Thumbnail article={article} accountId={accountId} onUpdateArticleFields={onUpdateArticleFields} card />
+                  )}
 
                   {!article.is_read && (
                     <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500 text-slate-950 shadow">
@@ -389,7 +411,8 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                       ) : (
                         <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       )}
-                      <span className="font-medium truncate">{article.feed_title}</span>
+                      {slap.sender && <span className={`font-semibold truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{slap.sender}</span>}
+                      <span className="font-medium truncate">{slap.sender ? `· ${article.feed_title}` : article.feed_title}</span>
                     </div>
                     <span className="shrink-0 text-[11px] text-slate-500">
                       {formatArticleDate(publicationFor?.(article) ?? article)}
@@ -501,7 +524,11 @@ export const ArticleList: React.FC<ArticleListProps> = ({
               isDark ? 'border-slate-800 hover:bg-white/[0.03]' : 'border-slate-200 hover:bg-slate-50'
             }`}
           >
-            <MagazineThumbnail article={article} accountId={accountId} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />
+            {slap.avatar ? (
+              <SlapAvatar name={slap.sender} className="h-10 w-10 text-base mt-0.5" />
+            ) : (
+              <MagazineThumbnail article={article} accountId={accountId} onUpdateArticleFields={onUpdateArticleFields} isDark={isDark} />
+            )}
 
             <div className="feedex-magazine-copy flex-1 min-w-0">
               <h2
@@ -545,15 +572,20 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                 ) : (
                   <Rss className="w-3.5 h-3.5 shrink-0" />
                 )}
+                {slap.sender && (
+                  <span className={`font-semibold truncate min-w-0 max-w-[40%] ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                    {slap.sender}
+                  </span>
+                )}
                 <span
                   className={`font-medium truncate min-w-0 max-w-[60%] ${
                     isDark ? 'text-slate-300' : 'text-slate-600'
                   }`}
                 >
-                  {article.feed_title}
+                  {slap.sender ? `· ${article.feed_title}` : article.feed_title}
                 </span>
                 <span className="shrink-0">· {formatArticleDate(publicationFor?.(article) ?? article)}</span>
-                {article.author && (
+                {article.author && !slap.sender && (
                   <span className="feedex-magazine-author truncate min-w-0">· {article.author}</span>
                 )}
               </div>
