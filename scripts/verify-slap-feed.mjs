@@ -26,10 +26,12 @@ try {
   const { upsertFeedAndArticles } = await vite.ssrLoadModule('/src/server/seedService.ts');
 
   const OWNER_EMAIL = 'owner@example.test';
+  const TEAMMATE_EMAIL = 'teammate@example.test';
   const STRANGER_EMAIL = 'stranger@example.test';
 
   // mock Slap RPC 상태(테스트 후반에 새 메시지 추가 시 동적으로 바뀐다).
   let extraRefreshMessage = false;
+  let selfReadRound = 0;
   const slapCalls = { list: [], read: [], image: [] };
 
   const baseMessages = {
@@ -122,8 +124,82 @@ try {
     },
     async readChannel(email, teamId, channelId) {
       slapCalls.read.push({ email, teamId, channelId });
-      if (email !== OWNER_EMAIL) return null;
+      if (email !== OWNER_EMAIL && !(email === TEAMMATE_EMAIL && teamId === 'team-1' && channelId === 'ch-self')) return null;
       const key = `${teamId}:${channelId}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (key === 'team-1:ch-self') {
+        const msgs = [
+          {
+            id: 'msg-self-init',
+            channelId: 'ch-self',
+            userId: 'u-owner',
+            authorEmail: OWNER_EMAIL,
+            name: 'Owner',
+            body: '내가 먼저 올린 글',
+            ts: `${nowSec - 60}.000100`,
+            threadTs: null,
+            parentName: null,
+            parentBody: null,
+            replies: 0,
+            files: [],
+            previews: [],
+          },
+          {
+            id: 'msg-peer-init',
+            channelId: 'ch-self',
+            userId: 'u-peer',
+            authorEmail: TEAMMATE_EMAIL,
+            name: 'Teammate',
+            body: '팀원이 먼저 올린 글',
+            ts: `${nowSec - 50}.000100`,
+            threadTs: null,
+            parentName: null,
+            parentBody: null,
+            replies: 0,
+            files: [],
+            previews: [],
+          },
+        ];
+        if (selfReadRound >= 1) {
+          msgs.unshift(
+            {
+              id: 'msg-peer-new',
+              channelId: 'ch-self',
+              userId: 'u-peer',
+              authorEmail: TEAMMATE_EMAIL,
+              name: 'Teammate',
+              body: '팀원이 새로 올린 글',
+              ts: `${nowSec - 10}.000100`,
+              threadTs: null,
+              parentName: null,
+              parentBody: null,
+              replies: 0,
+              files: [],
+              previews: [],
+            },
+            {
+              id: 'msg-self-new',
+              channelId: 'ch-self',
+              userId: 'u-owner',
+              authorEmail: OWNER_EMAIL,
+              name: 'Owner',
+              body: '내가 새로 올린 글',
+              ts: `${nowSec - 5}.000100`,
+              threadTs: null,
+              parentName: null,
+              parentBody: null,
+              replies: 0,
+              files: [],
+              previews: [],
+            },
+          );
+        }
+        return {
+          team: { id: 'team-1', name: 'Alpha Studio' },
+          channel: { id: 'ch-self', name: 'self-test', kind: 'public', topic: '', archived: false },
+          messages: msgs,
+        };
+      }
       if (!(key in baseMessages)) return null;
       const meta = key === 'team-1:ch-eng'
         ? { team: { id: 'team-1', name: 'Alpha Studio' }, channel: { id: 'ch-eng', name: 'engineering', kind: 'public', topic: '백엔드 & 배포', archived: false } }
@@ -686,6 +762,80 @@ try {
       body: '{}',
     }, env);
     assert.equal(readerDenied.status, 422);
+  }
+
+  // 9. Slap 작성자 본인 글 자동 읽음 처리 + 알림(newArticleIds) 제외 + 타 구독자 독립 유지 + 수동 안 읽음 보존
+  {
+    const teammate = await login(TEAMMATE_EMAIL);
+    const subOwner = await app.request('/api/slap/subscribe', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ channels: [{ teamId: 'team-1', channelId: 'ch-self' }], folderMode: 'workspace' }),
+    }, env);
+    assert.equal(subOwner.status, 200);
+    assert.equal((await subOwner.json()).subscribed, 1);
+
+    // 같은 채널을 다른 팀원이 뒤이어 구독해도 기존 본인 글만 읽음 처리되어야 한다.
+    const subPeer = await app.request('/api/slap/subscribe', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${teammate.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ channels: [{ teamId: 'team-1', channelId: 'ch-self' }], folderMode: 'workspace' }),
+    }, env);
+    assert.equal(subPeer.status, 200);
+    assert.equal((await subPeer.json()).subscribed, 1);
+
+    const selfFeedUrl = slapChannelFeedUrl('team-1', 'ch-self');
+    const stateFor = async (userId, guid) => {
+      const row = await db.prepare(
+        `SELECT COALESCE(st.is_read, 0) AS is_read
+         FROM articles a JOIN feeds f ON f.id = a.feed_id
+         LEFT JOIN article_states st ON st.article_id = a.id AND st.user_id = ?
+         WHERE f.xml_url = ? AND a.guid = ?`
+      ).bind(userId, selfFeedUrl, guid).first();
+      return Boolean(Number(row?.is_read));
+    };
+
+    assert.equal(await stateFor(owner.user.id, 'slap:msg-self-init'), true, 'owner initial self message starts read');
+    assert.equal(await stateFor(owner.user.id, 'slap:msg-peer-init'), false, 'teammate initial message stays unread for owner');
+    assert.equal(await stateFor(teammate.user.id, 'slap:msg-peer-init'), true, 'teammate initial self message starts read');
+    assert.equal(await stateFor(teammate.user.id, 'slap:msg-self-init'), false, 'owner initial message stays unread for teammate');
+
+    // 새 글이 동기화로 들어올 때: 본인 글만 자동 읽음 + 알림(newArticleIds) 제외, 팀원 글은 안 읽음 + 알림 포함.
+    const ownerCursor = await initialSyncCursor(db, owner.user.id);
+    const peerCursor = await initialSyncCursor(db, teammate.user.id);
+    const selfFeed = await db.prepare(
+      'SELECT id, xml_url, NULL AS builder_source_url, NULL AS builder_selector, NULL AS builder_title FROM feeds WHERE xml_url = ?'
+    ).bind(selfFeedUrl).first();
+    assert.ok(selfFeed);
+
+    selfReadRound = 1;
+    await refreshStoredFeeds(env, [selfFeed], { done: 0, inserted: 0 }, OWNER_EMAIL);
+
+    const ownerDelta = await readerDelta(db, owner.user.id, ownerCursor);
+    const ownerSelfNew = ownerDelta.articles.find((a) => a.guid === 'slap:msg-self-new');
+    const ownerPeerNew = ownerDelta.articles.find((a) => a.guid === 'slap:msg-peer-new');
+    assert.equal(ownerSelfNew?.is_read, true, 'owner new self message is read in delta');
+    assert.equal(ownerPeerNew?.is_read, false, 'teammate new message is unread in owner delta');
+    assert.equal(ownerDelta.newArticleIds.includes(ownerSelfNew.id), false, 'owner self message must not notify owner');
+    assert.equal(ownerDelta.newArticleIds.includes(ownerPeerNew.id), true, 'teammate new message notifies owner');
+
+    const peerDelta = await readerDelta(db, teammate.user.id, peerCursor);
+    const peerSelfNew = peerDelta.articles.find((a) => a.guid === 'slap:msg-peer-new');
+    const peerOwnerNew = peerDelta.articles.find((a) => a.guid === 'slap:msg-self-new');
+    assert.equal(peerSelfNew?.is_read, true, 'teammate new self message is read in peer delta');
+    assert.equal(peerOwnerNew?.is_read, false, 'owner new message is unread in peer delta');
+    assert.equal(peerDelta.newArticleIds.includes(peerSelfNew.id), false, 'teammate self message must not notify teammate');
+    assert.equal(peerDelta.newArticleIds.includes(peerOwnerNew.id), true, 'owner new message notifies teammate');
+
+    // 사용자가 본인 글을 수동으로 안 읽음 처리하면, 다음 새로고침에도 덮어쓰지 않는다.
+    const markUnreadRes = await app.request(`/api/articles/${ownerSelfNew.id}/state`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ isRead: false }),
+    }, env);
+    assert.equal(markUnreadRes.status, 200);
+    await refreshStoredFeeds(env, [selfFeed], { done: 0, inserted: 0 }, OWNER_EMAIL);
+    assert.equal(await stateFor(owner.user.id, 'slap:msg-self-new'), false, 'manual unread override must survive subsequent refreshes');
   }
 
   console.log(

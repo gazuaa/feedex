@@ -167,6 +167,7 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
   // 날짜가 없는 항목은 "지금"으로 대신하는데, 이 값은 더 이를 수 없으므로 날짜를 덮어쓰지 않는다.
   let insertedCount = 0;
   const insertedIds: string[] = [];
+  const freshAuthored: Array<{ articleId: string; authorEmail: string }> = [];
   const seenGuids = new Set(existing.keys());
   const articleIds = new Map([...existing].map(([guid, row]) => [guid, row.id]));
   const statements = [];
@@ -179,7 +180,11 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
       if (fresh) insertedCount++;
       seenGuids.add(article.guid);
       const id = articleIds.get(article.guid) || generateId('art');
-      if (fresh) insertedIds.push(id);
+      if (fresh) {
+        insertedIds.push(id);
+        const authorEmail = article.authorEmail?.trim().toLowerCase();
+        if (authorEmail) freshAuthored.push({ articleId: id, authorEmail });
+      }
       articleIds.set(article.guid, id);
       values.push(
         id, feedId, article.guid, article.title, article.url,
@@ -222,6 +227,92 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     dateStatements.push(db.prepare(`INSERT INTO article_date_checks(article_id,source,checked_at) VALUES ${chunk.map(() => '(?,?,?)').join(',')} ON CONFLICT(article_id) DO UPDATE SET source=excluded.source,checked_at=COALESCE(excluded.checked_at,article_date_checks.checked_at)`).bind(...chunk.flatMap((article) => [articleIds.get(article.guid), article.dateSource || 'feed', article.originalPublishedAt ? now : null])));
   }
   if (statements.length || dateStatements.length) await db.batch([...statements, ...dateStatements]);
+  if (freshAuthored.length) await markAuthorArticlesRead(db, feedId, freshAuthored, now);
 
   return { insertedCount, insertedIds };
+}
+
+/**
+ * 새로 저장된 글 중 작성자 이메일과 같은 구독자 본인에게는 바로 읽음 표시를 남긴다.
+ * 이미 상태 행이 있는 경우(예: 사용자가 수동으로 안 읽음 전환)는 덮어쓰지 않는다.
+ */
+async function markAuthorArticlesRead(
+  db: D1DatabaseLike,
+  feedId: string,
+  entries: ReadonlyArray<{ articleId: string; authorEmail: string }>,
+  now: string,
+): Promise<void> {
+  const uniqueEmails = [...new Set(entries.map((entry) => entry.authorEmail))];
+  const subscribersByEmail = new Map<string, string[]>();
+  for (let offset = 0; offset < uniqueEmails.length; offset += 50) {
+    const chunk = uniqueEmails.slice(offset, offset + 50);
+    const rows = await db
+      .prepare(
+        `SELECT s.user_id, LOWER(u.email) AS email
+         FROM subscriptions s JOIN users u ON u.id = s.user_id
+         WHERE s.feed_id = ? AND LOWER(u.email) IN (${chunk.map(() => '?').join(', ')})`
+      )
+      .bind(feedId, ...chunk)
+      .all<{ user_id: string; email: string }>();
+    for (const row of rows.results || []) {
+      const list = subscribersByEmail.get(row.email) || [];
+      list.push(row.user_id);
+      subscribersByEmail.set(row.email, list);
+    }
+  }
+  const pairs: Array<{ userId: string; articleId: string }> = [];
+  for (const entry of entries) {
+    const users = subscribersByEmail.get(entry.authorEmail);
+    if (!users) continue;
+    for (const userId of users) pairs.push({ userId, articleId: entry.articleId });
+  }
+  if (!pairs.length) return;
+  const statements = [];
+  for (let offset = 0; offset < pairs.length; offset += 24) {
+    const chunk = pairs.slice(offset, offset + 24);
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO article_states(user_id, article_id, is_read, is_saved, read_at)
+           VALUES ${chunk.map(() => '(?, ?, 1, 0, ?)').join(', ')}
+           ON CONFLICT(user_id, article_id) DO NOTHING`
+        )
+        .bind(...chunk.flatMap((pair) => [pair.userId, pair.articleId, now]))
+    );
+  }
+  await db.batch(statements);
+}
+
+/**
+ * 새 구독을 연결한 직후, 이미 피드에 저장된 글 가운데 구독자 본인이 작성한 글만 읽음 처리한다.
+ */
+export async function markSubscribedAuthorArticlesRead(
+  db: D1DatabaseLike,
+  userId: string,
+  userEmail: string,
+  feedId: string,
+  articles: ReadonlyArray<ParsedFeed['articles'][number]>,
+  now = new Date().toISOString(),
+): Promise<void> {
+  const email = userEmail.trim().toLowerCase();
+  if (!email) return;
+  const guids = articles
+    .filter((article) => article.authorEmail?.trim().toLowerCase() === email)
+    .map((article) => article.guid);
+  if (!guids.length) return;
+  const statements = [];
+  for (let offset = 0; offset < guids.length; offset += 40) {
+    const chunk = guids.slice(offset, offset + 40);
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO article_states(user_id, article_id, is_read, is_saved, read_at)
+           SELECT ?, a.id, 1, 0, ? FROM articles a
+           WHERE a.feed_id = ? AND a.guid IN (${chunk.map(() => '?').join(', ')})
+           ON CONFLICT(user_id, article_id) DO NOTHING`
+        )
+        .bind(userId, now, feedId, ...chunk)
+    );
+  }
+  await db.batch(statements);
 }

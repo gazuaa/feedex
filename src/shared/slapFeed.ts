@@ -42,6 +42,7 @@ export interface SlapMessageInfo {
   id: string;
   channelId: string;
   userId: string;
+  authorEmail?: string | null;
   name: string;
   body: string;
   ts: string;

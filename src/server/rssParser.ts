@@ -22,6 +22,7 @@ export interface ParsedArticle {
   title: string;
   url: string;
   author: string | null;
+  authorEmail?: string | null;
   summary: string | null;
   contentHtml: string | null;
   thumbnailUrl: string | null;

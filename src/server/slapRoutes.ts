@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Env, UserRecord } from './types';
 import { t } from '../shared/i18n';
 import { slapChannelFeedUrl } from '../shared/slapFeed';
-import { generateId, upsertFeedAndArticles } from './seedService';
+import { generateId, markSubscribedAuthorArticlesRead, upsertFeedAndArticles } from './seedService';
 import { slapChannelToParsedFeed } from './slapFeed';
 
 type Variables = {
@@ -131,6 +131,7 @@ slapRoutes.post('/subscribe', async (c) => {
       ).bind(generateId('sub'), user.id, feedId, folderId, customTitle, now).first<{ id: string }>();
 
       if (inserted) {
+        await markSubscribedAuthorArticlesRead(c.env.DB, user.id, user.email, feedId, parsed.articles, now);
         await c.env.DB.prepare(
           `INSERT INTO feed_view_modes (user_id, feed_id, view_mode, updated_at)
            VALUES (?, ?, 'feed', ?)

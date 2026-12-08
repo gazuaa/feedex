@@ -329,6 +329,7 @@ export function slapChannelToParsedFeed(
       title: messageTitle(msg),
       url: slapMessageUrl(team.id, channel.id, msg.id),
       author: msg.name || null,
+      authorEmail: msg.authorEmail ? msg.authorEmail.trim().toLowerCase() : null,
       summary: messageSummary(msg),
       contentHtml,
       thumbnailUrl: firstImageThumb || firstPreviewThumb || null,

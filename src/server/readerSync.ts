@@ -109,7 +109,7 @@ export async function readerDelta(db: D1DatabaseLike, userId: string, input: unk
       .bind(new Date(now - 30 * DAY).toISOString(), userId, ...chunk).all<Record<string, unknown>>();
     const found = new Set(rows.results.map((row) => String(row.id)));
     delta.newArticleIds ??= [];
-    delta.newArticleIds.push(...rows.results.filter((row) => articleChanged.has(String(row.id)) && Date.parse(String(row.collected_at)) >= cursor.checkedAt && Date.parse(String(row.published_at)) >= now - DAY).map((row) => String(row.id)));
+    delta.newArticleIds.push(...rows.results.filter((row) => !Number(row.is_read) && articleChanged.has(String(row.id)) && Date.parse(String(row.collected_at)) >= cursor.checkedAt && Date.parse(String(row.published_at)) >= now - DAY).map((row) => String(row.id)));
     chunk.forEach((id) => { if (!found.has(id)) removed.add(id); });
     // 본문은 글을 열 때 받는다. X 글은 짧고 X 타임라인이 본문(사진·영상·인용 글)으로 줄을 그리므로 함께 보낸다.
     delta.articles.push(...rows.results.map(({ x_body, ...row }) => ({ ...row,
