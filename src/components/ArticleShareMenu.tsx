@@ -6,7 +6,6 @@ import { nativeBridge, nativePlatform } from '../client/nativeApp';
 import { opensOriginalSeparately } from '../client/originalWindow';
 import { askLink, openAsk, shareLinks, type AskService } from '../client/share';
 import { orderShareItems, readShareMenu, saveShareMenu } from '../client/shareMenu';
-import { shortcutKey } from '../client/shortcutKey';
 import { t } from '../shared/i18n';
 import { ChatGptLogo } from './ChatGptLogo';
 import { ClaudeLogo } from './ClaudeLogo';
@@ -16,19 +15,9 @@ import { ShareMenuEditor, type ShareMenuItem } from './ShareMenuEditor';
 import { TelegramLogo, ThreadsLogo, XBrandLogo } from './ShareBrandLogos';
 import { SlapLogo } from './SlapLogo';
 
-/** 공유 창 안에서 바로 실행할 항목별 단축키. */
-export const SHARE_SHORTCUTS: Record<string, string> = {
-  'copy-link': 'L',
-  slap: 'S',
-  x: 'X',
-  grok: 'G',
-  chatgpt: 'C',
-  claude: 'A',
-  gemini: 'M',
-  threads: 'R',
-  telegram: 'T',
-  email: 'E',
-};
+/** 공유 창에서 보이는 순서대로 1~9, 10번째는 0 단축키를 매긴다. */
+export const shareShortcutForIndex = (index: number): string | null =>
+  index >= 0 && index < 9 ? String(index + 1) : index === 9 ? '0' : null;
 
 interface ArticleShareMenuProps {
   article: ArticleItem;
@@ -96,13 +85,14 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
   };
   useEffect(() => {
     if (shareEditing) return;
-    // 공유 창이 열려 있는 동안 현재 보이는 항목에 묶인 단일 키 단축키를 받는다.
+    // 공유 창이 열려 있는 동안 현재 보이는 순서대로 숫자 키(1~9, 0)를 받아 바로 실행한다.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
-      const key = shortcutKey(event);
-      const id = visibleIdsRef.current.find((entryId) => SHARE_SHORTCUTS[entryId]?.toLowerCase() === key);
+      const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code)?.[1] ?? (/^[0-9]$/.test(event.key) ? event.key : '');
+      const index = digit === '0' ? 9 : digit ? Number(digit) - 1 : -1;
+      const id = index >= 0 ? visibleIdsRef.current[index] : undefined;
       const action = id ? shortcutActions.current[id] : undefined;
       if (!action) return;
       event.preventDefault();
@@ -123,11 +113,6 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     const icon = (glyph: React.ReactNode, brand = false) => (
       <span className="feedex-share-action-icon" data-brand={brand || undefined} aria-hidden="true">{glyph}</span>
     );
-    const keyBadge = (id: string) => {
-      const key = SHARE_SHORTCUTS[id];
-      return !popover && key ? <kbd className="feedex-share-key" aria-hidden="true">{key}</kbd> : null;
-    };
-    const shortcutAttr = (id: string) => SHARE_SHORTCUTS[id]?.toLowerCase();
     const slapLogo = <SlapLogo size={16} className="shrink-0" />;
     const xLogo = <XBrandLogo size={16} className="shrink-0" />;
     const grokLogo = <GrokLogo size={16} className="shrink-0" />;
@@ -139,6 +124,18 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     const links = actionLinks;
     const phoneShare = isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
       && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
+    const visibleOrder = orderShareItems(
+      [phoneShare && 'device', 'copy-link', 'slap', 'x', 'grok', 'chatgpt', 'claude', 'gemini', 'threads', 'telegram', nativePlatform() !== 'mac' && 'email']
+        .filter((id): id is string => Boolean(id))
+        .map((id) => ({ id })),
+      shareMenu.order,
+    ).filter((item) => !shareMenu.hidden.includes(item.id));
+    const shortcutById = new Map(visibleOrder.map((item, index) => [item.id, shareShortcutForIndex(index)]));
+    const keyBadge = (id: string) => {
+      const key = shortcutById.get(id);
+      return !popover && key ? <kbd className="feedex-share-key" aria-hidden="true">{key}</kbd> : null;
+    };
+    const shortcutAttr = (id: string) => shortcutById.get(id) ?? undefined;
     // 공유 방법 목록. 순서와 숨김은 사용자가 '편집'에서 바꾸고 이 기기에 남는다(client/shareMenu.ts).
     // 휴대폰(터치 화면)만 시스템 공유를 둔다. 컴퓨터의 시스템 공유는 이메일 정도만 떠서 쓸모가 없다. 맥 앱은 메일 주소를 열지 않으므로 이메일을 뺀다.
     // 기사 공유 메뉴의 버튼이 소셜 위젯을 숨기는 링크 선택자에 걸리지 않게 X 등은 버튼으로 둔다.

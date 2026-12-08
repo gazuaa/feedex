@@ -150,11 +150,9 @@ try {
   assert.equal(grouped.siblings.has('c'), false); assert.equal('reposters' in withoutReposters(grouped.rows[0]), false);
   const plain = [post('x', 'A', 't', 'https://x.com/a/status/1')]; assert.equal(groupReposts(plain).rows, plain, 'lists without duplicates are passed through unchanged');
 
-  // 공유창 단축키 매핑 중복 여부와 데스크톱 공유창 키캡 렌더링 확인
-  const { ArticleShareMenu, SHARE_SHORTCUTS } = await vite.ssrLoadModule('/src/components/ArticleShareMenu.tsx');
-  const shortcutKeys = Object.values(SHARE_SHORTCUTS);
-  assert.equal(new Set(shortcutKeys).size, shortcutKeys.length, 'share dialog shortcuts must not collide');
-  for (const key of shortcutKeys) assert.match(key, /^[A-Z]$/, 'each share shortcut is a single uppercase letter');
+  // 공유창 단축키(보이는 순서 1~9, 0) 매핑과 데스크톱 공유창 키캡 렌더링 확인
+  const { ArticleShareMenu, shareShortcutForIndex } = await vite.ssrLoadModule('/src/components/ArticleShareMenu.tsx');
+  assert.deepEqual([0, 1, 8, 9, 10].map(shareShortcutForIndex), ['1', '2', '9', '0', null]);
   const shareMenuHtml = renderToStaticMarkup(React.createElement(ArticleShareMenu, {
     article,
     isDark: false,
@@ -163,10 +161,15 @@ try {
     onCopyLink() {},
     onNotice() {},
   }));
-  for (const expectedKey of ['L', 'S', 'G', 'C', 'T']) {
-    assert.match(shareMenuHtml, new RegExp(`aria-keyshortcuts="${expectedKey.toLowerCase()}"`));
-    assert.match(shareMenuHtml, new RegExp(`<kbd class="feedex-share-key" aria-hidden="true">${expectedKey}</kbd>`));
-  }
+  const expectedKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+  const positions = expectedKeys.map((expectedKey) => {
+    assert.match(shareMenuHtml, new RegExp(`aria-keyshortcuts="${expectedKey}"`));
+    const tag = `<kbd class="feedex-share-key" aria-hidden="true">${expectedKey}</kbd>`;
+    const at = shareMenuHtml.indexOf(tag);
+    assert.ok(at > -1, `share key ${expectedKey} is rendered`);
+    return at;
+  });
+  for (let i = 1; i < positions.length; i++) assert.ok(positions[i] > positions[i - 1], 'share keys appear in visible order');
 
   console.log('PASS: local feed-name/article-title notifications, fallback, permission/dedup/account boundaries; mobile long-press/scroll/ghost-click guards; zero-unread folders/feeds hidden; logo fallback; X rows inside mixed lists; oldest-first local ordering; merged reposts; empty-space selection clearing; share dialog shortcuts.');
 } finally {
