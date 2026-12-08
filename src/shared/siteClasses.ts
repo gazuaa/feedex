@@ -17,6 +17,7 @@ export const SLAP_FEED_CLASSES: ReadonlySet<string> = new Set([
   'feedex-slap-preview-site',
   'feedex-slap-preview-title',
   'feedex-slap-preview-desc',
+  'feedex-slap-preview-action',
   'feedex-slap-files',
   'feedex-slap-replies',
 ]);

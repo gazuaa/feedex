@@ -22,9 +22,22 @@ import { XPostRow, XTimeline, type XRowVariant } from './XTimeline';
 import { parseXPost } from '../client/xTimeline';
 import { useXAvatars } from '../client/xAvatars';
 import { isXStatusUrl } from '../shared/xFeed';
+import { isSlapMessageUrl } from '../shared/slapFeed';
+import { SlapLogo } from './SlapLogo';
 import { isCurrentSummary } from '../shared/aiSummary';
 import { t } from '../shared/i18n';
 import { deferRows } from '../client/mobileScrollRecovery';
+
+function slapArticleDisplay(article: ArticleItem) {
+  const isSlap = isSlapMessageUrl(article.url);
+  const slapReply = isSlap && article.title.startsWith('↳ ');
+  const title = slapReply ? article.title.slice(2).trim() : article.title;
+  const prefix = title.replace(/…$/, '').trim();
+  const hideSummary = Boolean(
+    isSlap && article.summary && prefix.length >= 6 && article.summary.startsWith(prefix),
+  );
+  return { isSlap, slapReply, title, hideSummary };
+}
 // 가까운 글의 이미지를 찾는 동안에는 사이트 로고를 보여 준다.
 export function FeedLogo({ article }: { article: ArticleItem }) {
   const [failed, setFailed] = useState(0);
@@ -196,6 +209,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
         >
           {articles.map((article) => {
             const x = xRow(article, 'plain'); if (x) return x;
+            const slap = slapArticleDisplay(article);
             return (
               <div
                 key={article.id}
@@ -232,6 +246,8 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                         alt=""
                         className="w-3.5 h-3.5 rounded-sm shrink-0"
                       />
+                    ) : slap.isSlap ? (
+                      <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
                     ) : (
                       <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     )}
@@ -242,6 +258,13 @@ export const ArticleList: React.FC<ArticleListProps> = ({
 
                   {/* 제목과 한 줄 요약 */}
                   <div className="feedex-compact-title min-w-0 flex-1 truncate">
+                    {slap.slapReply && (
+                      <span className={`mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold align-middle ${
+                        isDark ? 'bg-violet-500/15 text-violet-300' : 'bg-violet-500/10 text-violet-700'
+                      }`}>
+                        {t('답글', 'Reply')}
+                      </span>
+                    )}
                     <span
                       className={`${
                         article.is_read
@@ -253,7 +276,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                           : 'text-slate-900 font-semibold'
                       }`}
                     >
-                      {article.title}
+                      {slap.title}
                     </span>
                     {/* 예전 형식 요약은 글을 열 때 다시 만들므로 요약됨으로 표시하지 않는다. */}
                     {isCurrentSummary(article.ai_summary) && (
@@ -261,7 +284,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                         <Sparkles className="w-2.5 h-2.5" /> {t('AI 요약됨', 'AI summary')}
                       </span>
                     )}
-                    {article.summary && (
+                    {article.summary && !slap.hideSummary && (
                       <span className="ml-2 text-xs text-slate-500">
                         — {article.summary}
                       </span>
@@ -318,6 +341,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
       <div ref={listRef} data-render-deferred={deferRows(articles.length) || undefined} className="feedex-list-items feedex-article-cards p-4 lg:p-8 max-w-7xl mx-auto grid grid-cols-1 gap-5" data-retain-read={retainReadRows || undefined}>
         {articles.map((article) => {
           const x = xRow(article, 'card'); if (x) return x;
+          const slap = slapArticleDisplay(article);
           return (
             <article
               key={article.id}
@@ -360,6 +384,8 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                           alt=""
                           className="w-3.5 h-3.5 rounded-sm shrink-0"
                         />
+                      ) : slap.isSlap ? (
+                        <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
                       ) : (
                         <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       )}
@@ -381,10 +407,17 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                         : 'text-slate-900 font-bold group-hover:text-emerald-600'
                     }`}
                   >
-                    {article.title}
+                    {slap.slapReply && (
+                      <span className={`mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold align-middle ${
+                        isDark ? 'bg-violet-500/15 text-violet-300' : 'bg-violet-500/10 text-violet-700'
+                      }`}>
+                        {t('답글', 'Reply')}
+                      </span>
+                    )}
+                    {slap.title}
                   </h2>
 
-                  {article.summary && (
+                  {article.summary && !slap.hideSummary && (
                     <p className="text-xs text-slate-400 leading-relaxed line-clamp-3">
                       {article.summary}
                     </p>
@@ -456,6 +489,7 @@ export const ArticleList: React.FC<ArticleListProps> = ({
     <div ref={listRef} data-render-deferred={deferRows(articles.length) || undefined} className="feedex-list-items feedex-magazine-list max-w-5xl mx-auto" data-retain-read={retainReadRows || undefined}>
       {articles.map((article) => {
         const x = xRow(article, 'row'); if (x) return x;
+        const slap = slapArticleDisplay(article);
         return (
           <article
             key={article.id}
@@ -481,7 +515,14 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                     : 'text-slate-900 font-semibold group-hover:text-emerald-600'
                 }`}
               >
-                {article.title}
+                {slap.slapReply && (
+                  <span className={`mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold align-middle ${
+                    isDark ? 'bg-violet-500/15 text-violet-300' : 'bg-violet-500/10 text-violet-700'
+                  }`}>
+                    {t('답글', 'Reply')}
+                  </span>
+                )}
+                {slap.title}
               </h2>
 
               {/*
@@ -499,6 +540,8 @@ export const ArticleList: React.FC<ArticleListProps> = ({
                     alt=""
                     className="w-3.5 h-3.5 rounded-sm shrink-0"
                   />
+                ) : slap.isSlap ? (
+                  <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
                 ) : (
                   <Rss className="w-3.5 h-3.5 shrink-0" />
                 )}

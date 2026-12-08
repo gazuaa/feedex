@@ -50,6 +50,8 @@ import { TextSizeControl } from './ReadingSettings';
 import { useOutsideDismiss } from '../client/outsideDismiss';
 import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebPage';
 import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
+import { extractSlapThreadLabel, upgradeSlapMarkup } from '../client/slapMarkup';
+import { SlapLogo } from './SlapLogo';
 import { isXStatusUrl } from '../shared/xFeed';
 import { xThreadPreview } from '../client/xThreadPreview';
 import { retryChallenged } from '../client/publicWebCopy';
@@ -134,24 +136,32 @@ function slapFeedHasDuplicateTitle(article: ArticleItem, html: string): boolean 
 }
 
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
-function ArticleBody({ html, base, title, className, style, onOpenXPost, xThread = false, slapFeed = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; xThread?: boolean; slapFeed?: boolean }) {
+function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ref.current) return;
     // 저장된 예전 본문도 검사한 노드만 붙인다. 외부 HTML 문자열을 화면에서 다시 해석하지 않는다.
     const content = sanitizeReaderMarkup(html, base, xThread, slapFeed);
     ref.current.replaceChildren(...(content ? [content] : []));
+    if (slapFeed) upgradeSlapMarkup(ref.current);
     if (title) dropArticleChrome(ref.current, [titleKey(title)]);
     wrapArticleTables(ref.current, articleTableLabel());
     return bindArticleImages(ref.current, base);
   }, [html, base, title, xThread, slapFeed]);
   return <div ref={ref} style={style} className={className} onClick={(event) => {
-    const link = (event.target as Element).closest('a[href]') as HTMLAnchorElement | null;
-    if (onOpenXPost && link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target = event.target as Element;
+    const link = target.closest('a[href]') as HTMLAnchorElement | null;
+    const slapCard = slapFeed ? (target.closest('[data-slap-card-url]') as HTMLElement | null) : null;
+    if (onOpenXPost && link) {
       const match = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:twitter\.com|x\.com)|[^/]+)\/([a-z\d_]{1,15})\/status\/(\d{1,20})(?:[/?#]|$)/i.exec(link.href);
       if (match) {
         event.preventDefault();
         const normalized = `https://x.com/${match[1]}/status/${match[2]}`;
+        if (onOpenSharedUrl) {
+          onOpenSharedUrl(normalized);
+          return;
+        }
         const q = link.closest('.quote, blockquote');
         let text = '';
         if (q) {
@@ -164,7 +174,21 @@ function ArticleBody({ html, base, title, className, style, onOpenXPost, xThread
           text = (c.textContent || '').replace(/[ \t]*[\r\n]+[ \t]*/g, '\n').replace(/[ \t]*\u2028[ \t]*/g, '\n').trim();
         }
         onOpenXPost(normalized, text ? { text } : undefined);
+        return;
       }
+    }
+    if (slapFeed && onOpenSharedUrl) {
+      const candidate = link?.href || slapCard?.dataset.slapCardUrl || '';
+      if (candidate && (/^https?:/i.test(candidate)) && (slapCard || link)) {
+        // Slap 카드나 공유 링크를 누르면 가능한 경우 앱 안에서 바로 원문 보기로 연다.
+        if (onOpenSharedUrl(candidate)) {
+          event.preventDefault();
+          return;
+        }
+      }
+    }
+    if (slapCard && !link && slapCard.dataset.slapCardUrl) {
+      window.open(slapCard.dataset.slapCardUrl, '_blank', 'noopener,noreferrer');
     }
   }} />;
 }
@@ -909,6 +933,38 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const slapReply = slapPost && article.title.startsWith('↳ ');
   const slapFeedActive = slapPost && mode === 'feed' && !showingXTranslation;
   const hideSlapTitle = slapFeedActive && !showTranslation && slapFeedHasDuplicateTitle(article, activeHtml);
+  const slapThreadLabel = slapPost ? extractSlapThreadLabel(article.content_html) : null;
+  const hasSlapPreviewCard = Boolean(article.content_html && /feedex-slap-preview/i.test(article.content_html));
+  const openSlapSharedInApp = (href: string): boolean => {
+    if (!slapPost) return false;
+    const clean = (value: string) => value.replace(/\/$/, '');
+    if (slapSourceUrl && (clean(href) === clean(slapSourceUrl) || href === slapSourceUrl)) {
+      chooseViewMode(xPost ? 'web' : 'reader');
+      return true;
+    }
+    if (isXStatusUrl(href) && onOpenXPost) {
+      onOpenXPost(href);
+      return true;
+    }
+    return false;
+  };
+  const slapContextBar = slapPost && mode !== 'feed' ? (
+    <div className={`feedex-slap-context-bar ${isDark ? 'border-slate-800 bg-slate-900/95 text-slate-200' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <SlapLogo className="w-4 h-4 rounded-sm shrink-0" />
+        <span className="font-semibold shrink-0">{article.feed_title}</span>
+        {article.author && <span className="text-slate-400 shrink-0">· {article.author}</span>}
+        {slapThreadLabel && <span className="truncate text-slate-400">· ↳ {slapThreadLabel}</span>}
+      </div>
+      <button
+        type="button"
+        onClick={() => chooseViewMode('feed')}
+        className="feedex-slap-context-back"
+      >
+        {t('Slap 메시지 보기', 'Back to Slap message')}
+      </button>
+    </div>
+  ) : null;
   const allowedViewModes = slapPost
     ? !slapSourceUrl
       ? VIEW_MODES.filter((item) => item.id === 'feed')
@@ -926,6 +982,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   // 휴대폰에서 사이트가 밀리는 판(WebPager) 안에 보이면 이 칸도 판 안에 넣는다. 판 밖에 두면 iOS가 옮기는 사이트를
   // 피드엑스가 한 박자 늦게 따라 옮겨서, 밀 때 위(요약)·아래(사이트) 칸이 서로 미세하게 흔들려 보인다.
   const webTop = <>
+    {slapContextBar}
     {aiOpen && (currentAiSummary || summarizing || summaryError) && <div className="feedex-web-summary">
               <AiSummaryCard isDark={isDark} summarizing={summarizing} summary={currentAiSummary} error={summaryError} onRegenerate={() => handleSummarizeAI(true)} onClose={toggleAiSummary} compact loadingLabel={xPost ? t('X 대화를 요약하는 중…', 'Summarizing the X conversation…') : undefined} />
             </div>}
@@ -1230,6 +1287,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                   <WebLabel short={t('브라우저', 'Browser')} long={t('브라우저에서 열기', 'Open in browser')} /><ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </button>
               </WebStatusBar>
+              {slapContextBar}
               {/* 맥 앱이 이 자리에 원문 화면을 겹쳐 띄운다. */}
               <div ref={nativeSlotRef} data-native-article className="relative flex-1 min-h-0 bg-white" />
             </>) : mobileOriginal ? (
@@ -1401,11 +1459,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             </>)}
           </div>
         ) : (
-        <div ref={bodyRef} tabIndex={0} aria-label={t('본문 내용', 'Article content')} className="feedex-reader-content flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-6 space-y-6">
+        <div ref={bodyRef} tabIndex={0} aria-label={t('본문 내용', 'Article content')} className={`feedex-reader-content flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 ${slapFeedActive ? 'py-4 space-y-4' : 'py-6 space-y-6'}`}>
+          {slapContextBar}
           {translationFeedback}
           {article.body_deferred && <div role="status" className="flex items-center gap-2 text-sm text-slate-400">{article.body_load_error ? <><span>{t('본문을 가져오지 못했습니다.', 'Could not load the text.')}</span><button className="text-emerald-500" onClick={() => onUpdateArticleFields(article.id, { body_load_error: false })}>{t('다시 시도', 'Try again')}</button></> : <><Loader2 size={16} className="animate-spin" /><span>{t('본문 불러오는 중…', 'Loading text…')}</span></>}</div>}
           {/* 글 정보 머리글 */}
-          <div className="space-y-3 border-b pb-6 border-slate-800/60">
+          <div className={`space-y-3 border-b ${slapFeedActive ? 'pb-3.5' : 'pb-6'} border-slate-800/60`}>
             <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-medium">
               {article.feed_favicon ? (
                 <img
@@ -1541,6 +1600,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <ArticleBody
               html={showTranslation ? translation!.html : activeHtml}
               onOpenXPost={xPost || slapPost ? onOpenXPost : undefined}
+              onOpenSharedUrl={slapFeedActive ? openSlapSharedInApp : undefined}
               xThread={showingXTranslation}
               slapFeed={slapFeedActive && !showTranslation}
               base={article.url}
@@ -1562,47 +1622,22 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               {t('원문 출처', 'Source')}: <span className="font-medium">{article.feed_title}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {slapPost && mode === 'feed' && slapSourceUrl && (
-                <>
-                  {xPost ? (
-                    <button
-                      type="button"
-                      onClick={() => chooseViewMode('web')}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      <span>{t('앱에서 X 원문 보기', 'View X post in app')}</span>
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => chooseViewMode('reader')}
-                        className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-                      >
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span>{t('리더로 보기', 'Open in Reader')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => chooseViewMode('web')}
-                        className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                          isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>{t('웹으로 보기', 'Web view')}</span>
-                      </button>
-                    </>
-                  )}
-                </>
+              {slapPost && mode === 'feed' && slapSourceUrl && !hasSlapPreviewCard && (
+                <button
+                  type="button"
+                  onClick={() => chooseViewMode(xPost ? 'web' : 'reader')}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {xPost ? <Globe className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                  <span>{xPost ? t('앱에서 X 원문 보기', 'View X post in app') : t('앱에서 원문 보기', 'View in app')}</span>
+                </button>
               )}
               <a
                 href={effectiveUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={
-                  slapPost && mode === 'feed' && slapSourceUrl
+                  slapPost && slapSourceUrl && !hasSlapPreviewCard && mode === 'feed'
                     ? `px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                         isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
                       }`

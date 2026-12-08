@@ -17,6 +17,7 @@ interface ExistingArticle {
   created_at: string;
   no_thumbnail: number;
   no_content: number;
+  slap_content_html: string | null;
 }
 
 const FETCH_TIME_TOLERANCE_MS = 5 * 60_000;
@@ -131,7 +132,8 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     const chunk = articles.slice(offset, offset + 80);
     const rows = await db.prepare(
       `SELECT a.id,a.guid,a.published_at,a.created_at,d.source AS date_source,
-              (a.thumbnail_url IS NULL OR a.thumbnail_url = '') AS no_thumbnail,a.content_html IS NULL AS no_content
+              (a.thumbnail_url IS NULL OR a.thumbnail_url = '') AS no_thumbnail,a.content_html IS NULL AS no_content,
+              CASE WHEN a.guid LIKE 'slap:%' THEN a.content_html ELSE NULL END AS slap_content_html
        FROM articles a LEFT JOIN article_date_checks d ON d.article_id=a.id WHERE a.feed_id = ? AND a.guid IN (${chunk.map(() => '?').join(', ')})`
     ).bind(feedId, ...chunk.map((article) => article.guid)).all<ExistingArticle>();
     for (const row of rows.results || []) existing.set(row.guid, row);
@@ -146,6 +148,7 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
     return (
       (Boolean(row.no_thumbnail) && Boolean(article.thumbnailUrl)) ||
       (Boolean(row.no_content) && Boolean(article.contentHtml)) ||
+      (article.guid.startsWith('slap:') && Boolean(article.contentHtml) && row.slap_content_html !== article.contentHtml) ||
       (Boolean(article.originalPublishedAt) && row.published_at !== article.publishedAt) ||
       (row.date_source !== 'original' && needsDateRepair(row, article.publishedAt))
     );
@@ -186,8 +189,13 @@ export async function saveFeedArticles(db: D1DatabaseLike, feedId: string, artic
       ) VALUES ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
       ON CONFLICT(feed_id, guid) DO UPDATE SET
         thumbnail_url = COALESCE(NULLIF(articles.thumbnail_url, ''), excluded.thumbnail_url),
-        content_html = COALESCE(articles.content_html, excluded.content_html),
-        block_title = CASE WHEN articles.title=excluded.title THEN excluded.block_title ELSE articles.block_title END,
+        title = CASE WHEN excluded.guid LIKE 'slap:%' THEN excluded.title ELSE articles.title END,
+        summary = CASE WHEN excluded.guid LIKE 'slap:%' THEN excluded.summary ELSE articles.summary END,
+        content_html = CASE
+          WHEN excluded.guid LIKE 'slap:%' THEN COALESCE(excluded.content_html, articles.content_html)
+          ELSE COALESCE(articles.content_html, excluded.content_html)
+        END,
+        block_title = CASE WHEN excluded.guid LIKE 'slap:%' OR articles.title=excluded.title THEN excluded.block_title ELSE articles.block_title END,
         published_at = CASE
           ${originalDateGuids.length ? `WHEN articles.guid IN (${originalDateGuids.map(() => '?').join(', ')}) THEN excluded.published_at` : ''}
           WHEN EXISTS(SELECT 1 FROM article_date_checks d WHERE d.article_id=articles.id AND d.source='original') THEN articles.published_at

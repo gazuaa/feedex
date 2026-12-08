@@ -21,6 +21,9 @@ try {
   const { Sidebar } = await vite.ssrLoadModule('/src/components/Sidebar.tsx');
   const { MobileLibrary } = await vite.ssrLoadModule('/src/components/MobileLibrary.tsx');
   const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
+  const { ArticleList } = await vite.ssrLoadModule('/src/components/ArticleList.tsx');
+  const { extractSlapThreadLabel } = await vite.ssrLoadModule('/src/client/slapMarkup.ts');
+  const { upsertFeedAndArticles } = await vite.ssrLoadModule('/src/server/seedService.ts');
 
   const OWNER_EMAIL = 'owner@example.test';
   const STRANGER_EMAIL = 'stranger@example.test';
@@ -572,18 +575,42 @@ try {
     }));
     assert.match(slapLinkDrawer, /aria-label="(?:리더|Reader)"/);
     assert.match(slapLinkDrawer, /aria-label="(?:웹|Web)"/);
-    assert.match(slapLinkDrawer, /리더로 보기|Open in Reader/);
-    assert.match(slapLinkDrawer, /웹으로 보기|Web view/);
     assert.match(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
     assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);
 
-    // X 글이 공유된 Slap 메시지는 앱 내 X 원문 보기(웹 모드)를 노출하고 리더 버튼은 숨긴다.
+    // 공유 기사 링크를 리더 보기 모드로 열면 상단 Slap 컨텍스트 바와 되돌아가기 버튼이 보인다.
+    const slapReaderContextHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {
+      article: {
+        ...slapArticle,
+        id: 'art-slap-reader-ctx',
+        title: '릴리스 노트 공유',
+        content_html: engArticle.contentHtml,
+      },
+      accountId: owner.user.id,
+      onClose() {},
+      onToggleRead() {},
+      onToggleSaved() {},
+      onUpdateArticleFields() {},
+      viewMode: 'reader',
+      onChangeViewMode() {},
+      onNavigateRelative() {},
+      onCopyLink() {},
+      onNotice() {},
+      hasPrev: false,
+      hasNext: false,
+      isDark: true,
+    }));
+    assert.match(slapReaderContextHtml, /feedex-slap-context-bar/);
+    assert.match(slapReaderContextHtml, /Slap 메시지 보기|Back to Slap message/);
+    assert.match(slapReaderContextHtml, /Bob: 오늘 배포 일정 공유 부탁드립니다/);
+
+    // X 글이 텍스트 링크로만 공유된(미리보기 카드 없는) Slap 메시지는 하단에 앱 내 X 보기 버튼을 유지한다.
     const slapXDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: {
         ...slapArticle,
         id: 'art-slap-x',
         title: 'One last anti-FUD post…',
-        content_html: '<p>One last anti-FUD post before I go dark again</p><blockquote class="feedex-slap-preview"><p><a href="https://x.com/dario_nakamoto/status/2128830798987993449">Dario on X</a></p></blockquote>',
+        content_html: '<p>One last anti-FUD post <a href="https://x.com/dario_nakamoto/status/2128830798987993449">post</a></p>',
       },
       accountId: owner.user.id,
       onClose() {},
@@ -602,6 +629,46 @@ try {
     assert.doesNotMatch(slapXDrawer, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
     assert.match(slapXDrawer, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
     assert.match(slapXDrawer, /앱에서 X 원문 보기|View X post in app/);
+
+    // extractSlapThreadLabel & ArticleList Slap 행(답글 배지 + 중복 요약 숨김) 확인
+    assert.equal(
+      extractSlapThreadLabel('<div class="feedex-slap-thread"><p><strong>김종윤</strong>: Bitcoin</p></div>'),
+      '김종윤: Bitcoin',
+    );
+    const slapListHtml = renderToStaticMarkup(React.createElement(ArticleList, {
+      articles: [{
+        ...slapArticle,
+        id: 'slap-list-1',
+        title: '↳ 배포가 완료되었습니다',
+        summary: '배포가 완료되었습니다',
+      }],
+      layout: 'list',
+      selectedArticleId: null,
+      onSelectArticle() {},
+      onToggleRead() {},
+      onToggleSaved() {},
+      onOpenDiscover() {},
+      isDark: true,
+      loading: false,
+      hasSubscriptions: true,
+    }));
+    const slapListText = slapListHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    assert.match(slapListText, /답글|Reply/);
+    assert.doesNotMatch(slapListText, /↳ /);
+    assert.doesNotMatch(slapListText, /— 배포가 완료되었습니다/);
+
+    // upsertFeedAndArticles가 기존 slap: 메시지의 변경된 contentHtml을 갱신하는지 확인
+    const engFeedUrl = slapChannelFeedUrl('team-1', 'ch-eng');
+    const existingMsg = await db.prepare(
+      `SELECT id, content_html FROM articles WHERE guid = 'slap:msg-1' AND feed_id = (SELECT id FROM feeds WHERE xml_url = ?)`
+    ).bind(engFeedUrl).first();
+    assert.ok(existingMsg);
+    await upsertFeedAndArticles(db, {
+      ...parsedEng,
+      articles: [{ ...engArticle, contentHtml: '<div class="feedex-slap-thread"><p>updated</p></div><p>수정된 메시지</p>' }],
+    });
+    const updatedMsg = await db.prepare('SELECT content_html FROM articles WHERE id = ?').bind(existingMsg.id).first();
+    assert.match(updatedMsg.content_html, /수정된 메시지/);
 
     // 외부 링크가 없는 순수 Slap 메시지에 reader-view 요청 시 422 반환
     const noLinkDesign = await db.prepare(
