@@ -1,4 +1,5 @@
 import type { BrowserWorker } from '@cloudflare/puppeteer';
+import type { SlapChannelFeedData, SlapWorkspaceInfo } from '../shared/slapFeed';
 
 export interface D1Result<T = Record<string, unknown>> {
   results: T[];
@@ -37,8 +38,13 @@ export interface Env {
   DB: D1DatabaseLike;
   BROWSER?: BrowserWorker;
   AI?: WorkersAILike;
-  /** Slap Worker의 ArticleInbox 입구(서비스 바인딩). 같은 이메일 앞으로 공유할 기사를 맡긴다. 로컬 개발에는 없다. */
-  SLAP?: { leave(email: string, article: { url: string; title: string }): Promise<boolean> };
+  /** Slap Worker의 ArticleInbox 입구(서비스 바인딩). 공유 기사 맡기기와 Slap 채널 읽기를 담당한다. 로컬 개발에는 없다. */
+  SLAP?: {
+    leave(email: string, article: { url: string; title: string }): Promise<boolean>;
+    listChannels?(email: string): Promise<{ workspaces: SlapWorkspaceInfo[] }>;
+    readChannel?(email: string, teamId: string, channelId: string, options?: { limit?: number; sinceTs?: string }): Promise<SlapChannelFeedData | null>;
+    readAttachmentImage?(email: string, teamId: string, messageId: string, fileId: string): Promise<{ bytes: Uint8Array; type: string } | null>;
+  };
   ASSETS?: {
     fetch(request: Request): Promise<Response>;
   };

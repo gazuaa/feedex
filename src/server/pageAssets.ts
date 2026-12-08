@@ -2,6 +2,7 @@ import { formatSrcset, parseSrcset } from '../shared/srcset';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Env } from './types';
 import { publicPageUrl } from './rssBuilder';
+import { SLAP_FEED_PREFIX, slapChannelFeedUrl } from '../shared/slapFeed';
 
 // https인 앱 안의 페이지 사본(RSS 빌더 미리보기, 웹 사본)은 http로만 열리는 그림·스타일을 불러오지 못한다.
 // 브라우저가 혼합 콘텐츠로 막거나 https로 바꿔 부르는데, https가 없는 사이트는 그대로 깨진다.
@@ -16,6 +17,7 @@ const MAX_BYTES = 3_000_000;
 const TYPES = /^(?:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)|text\/css)$/i;
 const IMAGES = /^image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)$/i;
 export const ARTICLE_IMAGE_PATH = '/article-image/';
+export const SLAP_ASSET_PATH = '/slap-asset/';
 
 // 별도 비밀값을 따로 두지 않고, 서버 비밀값에서 이 용도의 키를 따로 뽑아 쓴다.
 function assetKey(env: Pick<Env, 'X_SETTINGS_SECRET'>): Buffer | null {
@@ -115,6 +117,70 @@ export async function serveArticleImage(request: Request, env: Pick<Env, 'X_SETT
   const row = await env.DB.prepare('SELECT thumbnail_url FROM articles WHERE id=?').bind(id).first<{ thumbnail_url: string | null }>();
   if (!row?.thumbnail_url || !/^http:\/\//i.test(row.thumbnail_url)) return new Response(null, { status: 404 });
   return fetchHttpAsset(row.thumbnail_url, env, url.origin, IMAGES);
+}
+
+/** Slap 첨부 이미지 주소를 HMAC 서명해 FeedEx가 권한 검증 후 대신 내려주게 만든다. */
+export function signSlapAsset(
+  env: Pick<Env, 'X_SETTINGS_SECRET'>,
+  origin: string,
+  params: { teamId: string; channelId?: string; messageId: string; fileId: string },
+): string | null {
+  const key = assetKey(env);
+  if (!key || !/^https?:/i.test(origin)) return null;
+  const payload = `slap:${params.teamId}:${params.messageId}:${params.fileId}`;
+  const query = new URLSearchParams({
+    team: params.teamId,
+    message: params.messageId,
+    file: params.fileId,
+    ...(params.channelId ? { channel: params.channelId } : {}),
+  });
+  return `${origin.replace(/\/$/, '')}${SLAP_ASSET_PATH}${sign(key, payload)}?${query}`;
+}
+
+/** /slap-asset/<서명>?team=...&message=...&file=...: 서명과 활성 구독자의 접근 권한을 확인해 Slap 첨부 이미지를 내려준다. */
+export async function serveSlapAsset(
+  request: Request,
+  env: Pick<Env, 'X_SETTINGS_SECRET' | 'DB' | 'SLAP'>,
+): Promise<Response> {
+  const fail = (status: number) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
+  if (request.method !== 'GET') return fail(405);
+  const key = assetKey(env);
+  const url = new URL(request.url);
+  const teamId = url.searchParams.get('team') || '';
+  const channelId = url.searchParams.get('channel') || '';
+  const messageId = url.searchParams.get('message') || '';
+  const fileId = url.searchParams.get('file') || '';
+  if (!key || !teamId || !messageId || !fileId) return fail(403);
+  const given = Buffer.from(url.pathname.slice(SLAP_ASSET_PATH.length));
+  const expected = Buffer.from(sign(key, `slap:${teamId}:${messageId}:${fileId}`));
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return fail(403);
+  if (!env.SLAP?.readAttachmentImage) return fail(503);
+
+  const feedUrl = channelId ? slapChannelFeedUrl(teamId, channelId) : `${SLAP_FEED_PREFIX}${encodeURIComponent(teamId)}/%`;
+  const subscribers = await env.DB.prepare(
+    `SELECT DISTINCT u.email
+     FROM subscriptions s
+     JOIN feeds f ON f.id = s.feed_id
+     JOIN users u ON u.id = s.user_id
+     WHERE f.xml_url ${channelId ? '= ?' : 'LIKE ?'}
+     LIMIT 5`
+  ).bind(feedUrl).all<{ email: string }>();
+
+  for (const row of subscribers.results || []) {
+    const asset = await env.SLAP.readAttachmentImage(row.email, teamId, messageId, fileId).catch(() => null);
+    if (asset?.bytes && asset.type) {
+      return new Response(Buffer.from(asset.bytes), {
+        headers: {
+          'Content-Type': asset.type,
+          'Cache-Control': 'private, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+          'Cross-Origin-Resource-Policy': 'cross-origin',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      });
+    }
+  }
+  return fail(404);
 }
 
 async function readLimited(response: Response): Promise<Uint8Array<ArrayBuffer> | null> {

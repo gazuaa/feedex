@@ -1,9 +1,11 @@
 import { t } from '../shared/i18n';
 import type { OpmlFeed, OpmlImportResult } from '../shared/opml';
-import type { D1DatabaseLike } from './types';
+import type { D1DatabaseLike, Env } from './types';
 import { fetchAndParseFeed } from './rssParser';
 import { generateId, upsertFeedAndArticles } from './seedService';
 import { XFeedError } from './xFeed';
+import { SlapFeedError, fetchSlapChannelFeed } from './slapFeed';
+import { isSlapChannelFeed } from '../shared/slapFeed';
 import { inheritXView } from './xViews';
 
 export class OpmlSourceError extends Error {
@@ -12,7 +14,7 @@ export class OpmlSourceError extends Error {
     const message = error instanceof Error ? error.message : '';
     const status = message.match(/^HTTP (\d{3})$/)?.[1];
     let reason = t('원본 피드 서버에 연결하거나 응답을 읽지 못했습니다.', "Could not reach the feed server or read its response.");
-    if (error instanceof XFeedError) reason = error.message;
+    if (error instanceof XFeedError || error instanceof SlapFeedError) reason = error.message;
     else if (status === '403') reason = t('원본 사이트가 서버의 접근을 거부했습니다 (HTTP 403).', "The source site denied access (HTTP 403).");
     else if (status === '404' || status === '410') reason = t(`RSS 주소를 찾을 수 없습니다 (HTTP ${status}). 주소가 변경되었거나 폐쇄됐을 수 있습니다.`, `RSS URL not found (HTTP ${status}). It may have changed or been removed.`);
     else if (status === '429') reason = t('원본 사이트의 요청 제한에 걸렸습니다 (HTTP 429). 잠시 후 다시 시도해 주세요.', "The source site hit its request limit (HTTP 429). Try again in a moment.");
@@ -35,7 +37,10 @@ export class OpmlSourceError extends Error {
 export async function importOpmlFeed(
   db: D1DatabaseLike,
   userId: string,
-  item: OpmlFeed
+  item: OpmlFeed,
+  env?: Pick<Env, 'SLAP' | 'X_SETTINGS_SECRET'>,
+  subscriberEmail?: string,
+  origin?: string,
 ): Promise<OpmlImportResult> {
   const existing = await db.prepare(
     `SELECT s.id FROM subscriptions s JOIN feeds f ON f.id = s.feed_id
@@ -46,7 +51,14 @@ export async function importOpmlFeed(
   // 받기 실패는 그대로 알리고, 예시 글로 바꾸지 않는다.
   let parsed;
   try {
-    parsed = await fetchAndParseFeed(item.xmlUrl, db);
+    if (isSlapChannelFeed(item.xmlUrl)) {
+      if (!env || !subscriberEmail) {
+        throw new SlapFeedError(t('Slap 채널 권한을 확인할 수 없습니다.', 'Cannot verify access to this Slap channel.'), 403);
+      }
+      parsed = await fetchSlapChannelFeed(env, item.xmlUrl, subscriberEmail, origin);
+    } else {
+      parsed = await fetchAndParseFeed(item.xmlUrl, db);
+    }
   } catch (error) {
     throw new OpmlSourceError(error);
   }

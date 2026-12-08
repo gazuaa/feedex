@@ -7,7 +7,8 @@ import { pauseSupported } from './server/feedPause';
 import { checkFeedPublicationDates } from './server/articlePublication';
 import { backfillXFeeds } from './server/xBackfill';
 import { refreshQueryStats } from './server/queryStats';
-import { ARTICLE_IMAGE_PATH, serveArticleImage, servePageAsset } from './server/pageAssets';
+import { ARTICLE_IMAGE_PATH, SLAP_ASSET_PATH, serveArticleImage, servePageAsset, serveSlapAsset } from './server/pageAssets';
+import { SLAP_FEED_PREFIX } from './shared/slapFeed';
 
 const LEGACY_HOST = 'sfeed.jyk.workers.dev';
 const PRIMARY_ORIGIN = 'https://feedex.jyk.workers.dev';
@@ -21,6 +22,7 @@ export default {
     // 페이지 사본 속 http 그림·스타일. 사본이 앱 밖 출처의 샌드박스에서 부르므로 로그인 없이 서명으로 확인한다.
     if (url.pathname.startsWith('/page-asset/')) return servePageAsset(request, env);
     if (url.pathname.startsWith(ARTICLE_IMAGE_PATH)) return serveArticleImage(request, env);
+    if (url.pathname.startsWith(SLAP_ASSET_PATH)) return serveSlapAsset(request, env);
     if (url.hostname === LEGACY_HOST) {
       return Response.redirect(`${PRIMARY_ORIGIN}${url.pathname}${url.search}`, 308);
     }
@@ -65,21 +67,30 @@ export default {
     const now = Date.now();
     // 수집을 시작하고 응답을 받기까지 걸린 시간 때문에 다음 회차를 통째로 건너뛰지 않게 한다.
     const xFreshCutoff = new Date(now - 14 * 60_000).toISOString();
+    const slapFreshCutoff = new Date(now - 4 * 60_000).toISOString();
     const regular = event.scheduledTime === undefined || new Date(event.scheduledTime).getUTCMinutes() % 15 === 0;
     if (regular) await step('쿼리 통계', () => refreshQueryStats(env.DB, event.scheduledTime));
     const paused = await step('구독 상태 조회', () => pauseSupported(env.DB));
-    const select = (x: boolean) => env.DB.prepare(
-      `SELECT ${storedFeedColumns} FROM feeds f LEFT JOIN rss_builders b ON b.feed_id=f.id
-       LEFT JOIN feed_refresh_state r ON r.feed_id=f.id
-       WHERE EXISTS(SELECT 1 FROM subscriptions s WHERE s.feed_id=f.id ${paused ? 'AND s.paused_at IS NULL' : ''})
-         AND COALESCE(r.retry_at,0)<=? AND COALESCE(r.lease_until,0)<=?
-         AND f.xml_url ${x ? 'LIKE' : 'NOT LIKE'} 'https://x.com/%'
-         ${x ? 'AND (f.last_error IS NOT NULL OR f.last_fetched_at IS NULL OR f.last_fetched_at<=?)' : ''}
-       ORDER BY COALESCE(r.attempted_at,f.last_fetched_at) ASC, f.id LIMIT ${x ? 24 : 100}`
-    ).bind(now, now, ...(x ? [xFreshCutoff] : [])).all<StoredFeed>();
-    const rss = regular ? await step('RSS 피드 조회', () => select(false)) : undefined;
-    const x = await step('X 피드 조회', () => select(true));
-    const feeds = [...(rss?.results || []), ...(x?.results || [])];
+    const select = (kind: 'rss' | 'x' | 'slap') => {
+      const filter = kind === 'x'
+        ? `AND f.xml_url LIKE 'https://x.com/%' AND (f.last_error IS NOT NULL OR f.last_fetched_at IS NULL OR f.last_fetched_at<=?)`
+        : kind === 'slap'
+          ? `AND f.xml_url LIKE '${SLAP_FEED_PREFIX}%' AND (f.last_error IS NOT NULL OR f.last_fetched_at IS NULL OR f.last_fetched_at<=?)`
+          : `AND f.xml_url NOT LIKE 'https://x.com/%' AND f.xml_url NOT LIKE '${SLAP_FEED_PREFIX}%'`;
+      const params = kind === 'x' ? [now, now, xFreshCutoff] : kind === 'slap' ? [now, now, slapFreshCutoff] : [now, now];
+      return env.DB.prepare(
+        `SELECT ${storedFeedColumns} FROM feeds f LEFT JOIN rss_builders b ON b.feed_id=f.id
+         LEFT JOIN feed_refresh_state r ON r.feed_id=f.id
+         WHERE EXISTS(SELECT 1 FROM subscriptions s WHERE s.feed_id=f.id ${paused ? 'AND s.paused_at IS NULL' : ''})
+           AND COALESCE(r.retry_at,0)<=? AND COALESCE(r.lease_until,0)<=?
+           ${filter}
+         ORDER BY COALESCE(r.attempted_at,f.last_fetched_at) ASC, f.id LIMIT ${kind === 'rss' ? 100 : 24}`
+      ).bind(...params).all<StoredFeed>();
+    };
+    const rss = regular ? await step('RSS 피드 조회', () => select('rss')) : undefined;
+    const x = await step('X 피드 조회', () => select('x'));
+    const slap = env.SLAP?.readChannel ? await step('Slap 피드 조회', () => select('slap')) : undefined;
+    const feeds = [...(rss?.results || []), ...(x?.results || []), ...(slap?.results || [])];
     const progress: RefreshProgress = { done: 0, inserted: 0 };
     const refreshed = await step('피드 새로고침', () => refreshStoredFeeds(env, feeds, progress));
     // 최신 글 수집이 끝난 뒤에만 과거 글을 조금씩 채운다.

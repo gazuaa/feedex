@@ -3,12 +3,30 @@ import { FeedRequestError, fetchAndParseFeed, type ParsedFeed } from './rssParse
 import { analyseBuilderPage, builderListPageArticles, builderParsedFeed } from './rssBuilder';
 import { saveFeedArticles, upsertFeedAndArticles } from './seedService';
 import { xProfile } from '../shared/xFeed';
+import { isSlapChannelFeed } from '../shared/slapFeed';
+import { fetchSlapChannelFeed } from './slapFeed';
+import { pauseSupported } from './feedPause';
 import { noteXFeed } from './xBackfill';
 import { XFeedError } from './xFeed';
 
 export interface StoredFeed { id: string; xml_url: string; builder_source_url: string | null; builder_selector: string | null; builder_title: string | null }
 export const storedFeedColumns = 'f.id, f.xml_url, b.source_url AS builder_source_url, b.selector AS builder_selector, b.title AS builder_title';
-export async function loadStoredFeed(env: Env, feed: StoredFeed) {
+export async function loadStoredFeed(env: Env, feed: StoredFeed, subscriberEmail?: string) {
+  if (isSlapChannelFeed(feed.xml_url)) {
+    let email = subscriberEmail;
+    if (!email) {
+      const paused = await pauseSupported(env.DB);
+      const subscriber = await env.DB.prepare(
+        `SELECT u.email FROM subscriptions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.feed_id = ? ${paused ? 'AND s.paused_at IS NULL' : ''}
+         LIMIT 1`
+      ).bind(feed.id).first<{ email: string }>();
+      email = subscriber?.email;
+    }
+    if (!email) throw new Error('Slap 채널의 활성 구독자가 없습니다.');
+    return fetchSlapChannelFeed(env, feed.xml_url, email);
+  }
   const builder = feed.builder_source_url && feed.builder_selector ? { source_url: feed.builder_source_url, selector: feed.builder_selector, title: feed.builder_title || '' } : null;
   if (!builder) return fetchAndParseFeed(feed.xml_url, env.DB);
   const analysis = await analyseBuilderPage(builder.source_url, env, builder.selector);
@@ -16,14 +34,14 @@ export async function loadStoredFeed(env: Env, feed: StoredFeed) {
 }
 
 // 한 실행에서 동시에 연결하는 수를 여섯 개 이하로 유지한다.
-const RSS_AT_ONCE = 4, X_AT_ONCE = 1, BUILDER_AT_ONCE = 1;
+const RSS_AT_ONCE = 4, X_AT_ONCE = 1, SLAP_AT_ONCE = 4, BUILDER_AT_ONCE = 1;
 const MINUTE = 60_000;
 export interface RefreshProgress { done: number; inserted: number; skipped?: number; xRateLimited?: boolean; xBlocked?: boolean }
 
-export async function refreshStoredFeeds(env: Env, feeds: StoredFeed[], progress: RefreshProgress = { done: 0, inserted: 0 }): Promise<number> {
+export async function refreshStoredFeeds(env: Env, feeds: StoredFeed[], progress: RefreshProgress = { done: 0, inserted: 0 }, subscriberEmail?: string): Promise<number> {
   const collect = async (feed: StoredFeed, lease: number, failures: number) => {
     try {
-      const parsed = await loadStoredFeed(env, feed);
+      const parsed = await loadStoredFeed(env, feed, subscriberEmail);
       // 게시자가 피드 주소를 옮겨도 글은 기존 구독에 넣는다.
       const result = await upsertFeedAndArticles(env.DB, { ...parsed, xmlUrl: feed.xml_url });
       progress.inserted += result.insertedCount;
@@ -77,8 +95,9 @@ export async function refreshStoredFeeds(env: Env, feeds: StoredFeed[], progress
   };
   const builders = feeds.filter((feed) => feed.builder_source_url), others = feeds.filter((feed) => !feed.builder_source_url);
   await Promise.all([
-    inTurn(others.filter((feed) => !xProfile(feed.xml_url)), RSS_AT_ONCE),
+    inTurn(others.filter((feed) => !xProfile(feed.xml_url) && !isSlapChannelFeed(feed.xml_url)), RSS_AT_ONCE),
     inTurn(others.filter((feed) => xProfile(feed.xml_url)), X_AT_ONCE, () => Boolean(progress.xBlocked)),
+    inTurn(others.filter((feed) => isSlapChannelFeed(feed.xml_url)), SLAP_AT_ONCE),
     inTurn(builders, BUILDER_AT_ONCE),
   ]);
   return progress.inserted;

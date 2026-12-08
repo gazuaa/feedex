@@ -100,7 +100,7 @@ export async function readerDelta(db: D1DatabaseLike, userId: string, input: unk
     const rows = await db.prepare(`SELECT a.id,a.feed_id,COALESCE(s.custom_title,f.title) AS feed_title,
       f.favicon_url AS feed_favicon,f.html_url AS feed_html_url,s.folder_id,fl.name AS folder_name,
       a.guid,a.title,a.url,a.author,a.summary,${includeOwnerSummaries ? summaryColumn : 'NULL'} AS ai_summary,a.thumbnail_url,a.published_at,a.created_at AS collected_at,
-      CASE WHEN f.xml_url LIKE 'https://x.com/%' AND length(a.content_html)<=20000 THEN a.content_html END AS x_body,
+      CASE WHEN (f.xml_url LIKE 'https://x.com/%' OR f.xml_url LIKE 'https://slap.jyk.workers.dev/feed/%') AND length(a.content_html)<=20000 THEN a.content_html END AS x_body,
       COALESCE(dc.source,'feed') AS date_source,
       COALESCE(st.is_read,CASE WHEN a.published_at<? THEN 1 ELSE 0 END) AS is_read,COALESCE(st.is_saved,0) AS is_saved
       FROM articles a CROSS JOIN subscriptions s ON s.feed_id=a.feed_id AND s.user_id=? JOIN feeds f ON f.id=a.feed_id

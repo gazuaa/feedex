@@ -1,0 +1,535 @@
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const vite = await createServer({
+  configFile: false,
+  server: { middlewareMode: true, ws: false },
+  appType: 'custom',
+  logLevel: 'silent',
+});
+
+try {
+  const { app } = await vite.ssrLoadModule('/src/server/app.ts');
+  const { LocalD1Database } = await vite.ssrLoadModule('/src/server/localD1.ts');
+  const { slapChannelToParsedFeed } = await vite.ssrLoadModule('/src/server/slapFeed.ts');
+  const { serveSlapAsset } = await vite.ssrLoadModule('/src/server/pageAssets.ts');
+  const { loadStoredFeed, refreshStoredFeeds } = await vite.ssrLoadModule('/src/server/feedLoader.ts');
+  const { initialSyncCursor, readerDelta } = await vite.ssrLoadModule('/src/server/readerSync.ts');
+  const { slapChannelFeedUrl, slapFolderIds, slapMessageUrl } = await vite.ssrLoadModule('/src/shared/slapFeed.ts');
+  const { Sidebar } = await vite.ssrLoadModule('/src/components/Sidebar.tsx');
+  const { MobileLibrary } = await vite.ssrLoadModule('/src/components/MobileLibrary.tsx');
+  const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
+
+  const OWNER_EMAIL = 'owner@example.test';
+  const STRANGER_EMAIL = 'stranger@example.test';
+
+  // mock Slap RPC 상태(테스트 후반에 새 메시지 추가 시 동적으로 바뀐다).
+  let extraRefreshMessage = false;
+  const slapCalls = { list: [], read: [], image: [] };
+
+  const baseMessages = {
+    'team-1:ch-eng': [
+      {
+        id: 'msg-1',
+        channelId: 'ch-eng',
+        userId: 'u-alice',
+        name: 'Alice',
+        body: '*배포 완료*\n> 체크리스트 확인 _완료_\n<https://example.test/release|릴리스 노트>',
+        ts: '1764500100.000100',
+        threadTs: '1764500000.000100',
+        parentName: 'Bob',
+        parentBody: '오늘 배포 일정 공유 부탁드립니다.',
+        replies: 0,
+        files: [
+          { id: 'file-img-1', name: 'architecture.png', mime: 'image/png', size: 1200, isImage: true },
+          { id: 'file-pdf-1', name: 'spec.pdf', mime: 'application/pdf', size: 4200, isImage: false },
+        ],
+        previews: [
+          {
+            url: 'https://example.test/release',
+            title: 'v2.4 Release Notes',
+            description: 'Latency down 40%',
+            site: 'Example Docs',
+            image: 'https://example.test/og-release.png',
+          },
+        ],
+      },
+    ],
+    'team-1:ch-design': [
+      {
+        id: 'msg-2',
+        channelId: 'ch-design',
+        userId: 'u-bob',
+        name: 'Bob',
+        body: '새 아이콘 시안 공유합니다.',
+        ts: '1764500200.000100',
+        threadTs: null,
+        parentName: null,
+        parentBody: null,
+        replies: 2,
+        files: [],
+        previews: [],
+      },
+    ],
+    'team-2:ch-ops': [
+      {
+        id: 'msg-3',
+        channelId: 'ch-ops',
+        userId: 'u-carol',
+        name: 'Carol',
+        body: '야간 점검 안내',
+        ts: '1764500300.000100',
+        threadTs: null,
+        parentName: null,
+        parentBody: null,
+        replies: 0,
+        files: [],
+        previews: [],
+      },
+    ],
+  };
+
+  const mockSlap = {
+    async listChannels(email) {
+      slapCalls.list.push(email);
+      if (email !== OWNER_EMAIL) return { workspaces: [] };
+      return {
+        workspaces: [
+          {
+            id: 'team-1',
+            name: 'Alpha Studio',
+            role: 'owner',
+            channels: [
+              { id: 'ch-eng', teamId: 'team-1', teamName: 'Alpha Studio', name: 'engineering', kind: 'public', topic: '백엔드 & 배포', archived: false, messageCount: 1, lastTs: '1764500100.000100' },
+              { id: 'ch-design', teamId: 'team-1', teamName: 'Alpha Studio', name: 'design-sync', kind: 'private', topic: '디자인 리뷰', archived: false, messageCount: 1, lastTs: '1764500200.000100' },
+            ],
+          },
+          {
+            id: 'team-2',
+            name: 'Beta Ops',
+            role: 'member',
+            channels: [
+              { id: 'ch-ops', teamId: 'team-2', teamName: 'Beta Ops', name: 'ops', kind: 'public', topic: '', archived: false, messageCount: 1, lastTs: '1764500300.000100' },
+            ],
+          },
+        ],
+      };
+    },
+    async readChannel(email, teamId, channelId) {
+      slapCalls.read.push({ email, teamId, channelId });
+      if (email !== OWNER_EMAIL) return null;
+      const key = `${teamId}:${channelId}`;
+      if (!(key in baseMessages)) return null;
+      const meta = key === 'team-1:ch-eng'
+        ? { team: { id: 'team-1', name: 'Alpha Studio' }, channel: { id: 'ch-eng', name: 'engineering', kind: 'public', topic: '백엔드 & 배포', archived: false } }
+        : key === 'team-1:ch-design'
+        ? { team: { id: 'team-1', name: 'Alpha Studio' }, channel: { id: 'ch-design', name: 'design-sync', kind: 'private', topic: '디자인 리뷰', archived: false } }
+        : { team: { id: 'team-2', name: 'Beta Ops' }, channel: { id: 'ch-ops', name: 'ops', kind: 'public', topic: '', archived: false } };
+      const msgs = [...baseMessages[key]];
+      if (key === 'team-1:ch-eng' && extraRefreshMessage) {
+        msgs.unshift({
+          id: 'msg-1-new',
+          channelId: 'ch-eng',
+          userId: 'u-alice',
+          name: 'Alice',
+          body: '동기화로 새로 들어온 Slap 메시지입니다.',
+          ts: '1764500900.000100',
+          threadTs: null,
+          parentName: null,
+          parentBody: null,
+          replies: 0,
+          files: [],
+          previews: [],
+        });
+      }
+      return { ...meta, messages: msgs };
+    },
+    async readAttachmentImage(email, teamId, messageId, fileId) {
+      slapCalls.image.push({ email, teamId, messageId, fileId });
+      if (email !== OWNER_EMAIL) return null;
+      if (teamId === 'team-1' && messageId === 'msg-1' && fileId === 'file-img-1') {
+        return { bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), type: 'image/png' };
+      }
+      return null;
+    },
+  };
+
+  const db = new LocalD1Database(':memory:', 'migrations/0001_schema.sql');
+  const env = {
+    DB: db,
+    ALLOW_QUICK_LOGIN: 'true',
+    X_SETTINGS_SECRET: 'test-slap-secret-key-with-32-plus-characters',
+    SLAP: mockSlap,
+  };
+  const envWithoutSlap = {
+    DB: db,
+    ALLOW_QUICK_LOGIN: 'true',
+    X_SETTINGS_SECRET: 'test-slap-secret-key-with-32-plus-characters',
+  };
+
+  const login = async (email) => {
+    const res = await app.request('/api/auth/google/quick', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }, env);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const owner = await login(OWNER_EMAIL);
+  const stranger = await login(STRANGER_EMAIL);
+
+  // 1. /api/slap/config 확인 (바인딩 유무)
+  {
+    const noBinding = await app.request('/api/slap/config', {
+      headers: { authorization: `Bearer ${owner.token}` },
+    }, envWithoutSlap);
+    assert.equal(noBinding.status, 200);
+    assert.deepEqual(await noBinding.json(), { available: false });
+
+    const withBinding = await app.request('/api/slap/config', {
+      headers: { authorization: `Bearer ${owner.token}` },
+    }, env);
+    assert.equal(withBinding.status, 200);
+    assert.deepEqual(await withBinding.json(), { available: true });
+  }
+
+  // 2. /api/slap/channels 확인 (사용자 이메일 기반 조회)
+  {
+    const res = await app.request('/api/slap/channels', {
+      headers: { authorization: `Bearer ${owner.token}` },
+    }, env);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.workspaces.length, 2);
+    assert.equal(data.workspaces[0].channels[0].id, 'ch-eng');
+    assert.equal(slapCalls.list.at(-1), OWNER_EMAIL);
+  }
+
+  // 3. slapChannelToParsedFeed 포맷 변환 + 서명된 이미지 URL 확인
+  const engData = await mockSlap.readChannel(OWNER_EMAIL, 'team-1', 'ch-eng');
+  const parsedEng = slapChannelToParsedFeed(engData, env, 'https://feedex.example.test');
+  assert.equal(parsedEng.xmlUrl, slapChannelFeedUrl('team-1', 'ch-eng'));
+  assert.equal(parsedEng.articles.length, 1);
+  const engArticle = parsedEng.articles[0];
+  assert.match(engArticle.contentHtml, /<strong>배포 완료<\/strong>/);
+  assert.match(engArticle.contentHtml, /<em>완료<\/em>/);
+  assert.match(engArticle.contentHtml, /<blockquote><p>체크리스트 확인/);
+  assert.match(engArticle.contentHtml, /<strong>Bob<\/strong>: 오늘 배포 일정 공유 부탁드립니다\./);
+  assert.match(engArticle.contentHtml, /class="feedex-slap-preview"/);
+  assert.match(engArticle.contentHtml, /v2\.4 Release Notes/);
+  assert.match(engArticle.contentHtml, /📎 spec\.pdf/);
+  assert.ok(engArticle.thumbnailUrl?.startsWith('https://feedex.example.test/slap-asset/'), 'first image uses signed /slap-asset URL');
+
+  // 4. serveSlapAsset 서명·미구독·활성 구독자 바이트 반환 확인
+  {
+    const assetUrl = new URL(engArticle.thumbnailUrl);
+    const badSigRes = await serveSlapAsset(
+      new Request(`https://feedex.example.test/slap-asset/invalid-sig${assetUrl.search}`),
+      env,
+    );
+    assert.equal(badSigRes.status, 403);
+
+    // 아직 아무도 구독하지 않았으므로 404
+    const unsubscribedRes = await serveSlapAsset(new Request(engArticle.thumbnailUrl), env);
+    assert.equal(unsubscribedRes.status, 404);
+  }
+
+  // 5. /api/slap/subscribe: workspace 모드 + single 모드 + 중복 방지 + 권한 없는 채널 실패
+  {
+    const subRes = await app.request('/api/slap/subscribe', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${owner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        channels: [
+          { teamId: 'team-1', channelId: 'ch-eng' },
+          { teamId: 'team-1', channelId: 'ch-secret-denied' },
+        ],
+        folderMode: 'workspace',
+      }),
+    }, env);
+    assert.equal(subRes.status, 200);
+    const body = await subRes.json();
+    assert.equal(body.subscribed, 1);
+    assert.equal(body.existing, 0);
+    assert.equal(body.failed.length, 1);
+    assert.equal(body.failed[0].channelId, 'ch-secret-denied');
+
+    const folderRow = await db.prepare('SELECT id, name FROM folders WHERE user_id = ? AND name = ?')
+      .bind(owner.user.id, 'Alpha Studio')
+      .first();
+    assert.ok(folderRow, 'workspace folder must be created');
+
+    const viewModeRow = await db.prepare(
+      `SELECT fvm.view_mode FROM feed_view_modes fvm
+       JOIN feeds f ON f.id = fvm.feed_id
+       WHERE fvm.user_id = ? AND f.xml_url = ?`
+    ).bind(owner.user.id, slapChannelFeedUrl('team-1', 'ch-eng')).first();
+    assert.equal(viewModeRow?.view_mode, 'feed');
+
+    // 이제 활성 구독자가 존재하므로 /slap-asset/ 요청이 200 및 PNG 바이트를 내려준다.
+    const validAssetRes = await serveSlapAsset(new Request(engArticle.thumbnailUrl), env);
+    assert.equal(validAssetRes.status, 200);
+    assert.equal(validAssetRes.headers.get('content-type'), 'image/png');
+    assert.match(validAssetRes.headers.get('cache-control') || '', /^private/);
+    const assetBytes = new Uint8Array(await validAssetRes.arrayBuffer());
+    assert.equal(assetBytes[0], 137);
+    assert.equal(assetBytes[1], 80);
+
+    // single 폴더 모드 + 이미 구독된 채널 중복 skipped 확인
+    const singleRes = await app.request('/api/slap/subscribe', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${owner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        channels: [
+          { teamId: 'team-1', channelId: 'ch-eng' },
+          { teamId: 'team-1', channelId: 'ch-design' },
+        ],
+        folderMode: 'single',
+        folderName: 'Slap 모음',
+      }),
+    }, env);
+    assert.equal(singleRes.status, 200);
+    const singleBody = await singleRes.json();
+    assert.equal(singleBody.subscribed, 1);
+    assert.equal(singleBody.existing, 1);
+    assert.equal(singleBody.failed.length, 0);
+  }
+
+  // 6. /api/discover/preview, /api/subscriptions, /api/opml/import 권한 검증
+  {
+    const opsFeedUrl = slapChannelFeedUrl('team-2', 'ch-ops');
+    const engFeedUrl = slapChannelFeedUrl('team-1', 'ch-eng');
+
+    // preview: owner 성공, stranger 403
+    const previewOwner = await app.request('/api/discover/preview', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${owner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ url: opsFeedUrl }),
+    }, env);
+    assert.equal(previewOwner.status, 200);
+    const previewData = await previewOwner.json();
+    assert.equal(previewData.feed.xmlUrl, opsFeedUrl);
+
+    const previewStranger = await app.request('/api/discover/preview', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${stranger.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ url: opsFeedUrl }),
+    }, env);
+    assert.equal(previewStranger.status, 403);
+
+    // /api/subscriptions: stranger가 타인의 Slap 채널 구독 시도 시 403 차단
+    const subStranger = await app.request('/api/subscriptions', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${stranger.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ url: engFeedUrl }),
+    }, env);
+    assert.equal(subStranger.status, 403);
+
+    // /api/opml/parse -> /api/opml/import: stranger는 실패(403), owner는 성공 (ch-ops를 미분류로 추가해 사이드바 테스트에도 활용)
+    const opmlXml = `<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><body><outline type="rss" text="#ops" xmlUrl="${opsFeedUrl}" /></body></opml>`;
+    const parsedOpmlRes = await app.request('/api/opml/parse', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${owner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ opmlXml }),
+    }, env);
+    assert.equal(parsedOpmlRes.status, 200);
+    const { items: opmlItems } = await parsedOpmlRes.json();
+    assert.equal(opmlItems.length, 1);
+
+    const opmlStranger = await app.request('/api/opml/import', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${stranger.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ item: opmlItems[0] }),
+    }, env);
+    const opmlStrangerBody = await opmlStranger.json();
+    assert.equal(opmlStranger.ok ? opmlStrangerBody.status : 'failed', 'failed');
+    assert.match(opmlStrangerBody.error || '', /Slap 채널|access/);
+
+    const opmlOwner = await app.request('/api/opml/import', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${owner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ item: opmlItems[0] }),
+    }, env);
+    assert.equal(opmlOwner.status, 200);
+    const opmlOwnerBody = await opmlOwner.json();
+    assert.equal(opmlOwnerBody.status, 'imported');
+  }
+
+  // 7. loadStoredFeed / refreshStoredFeeds + readerDelta (Slap 메시지 본문 포함 및 body_deferred: false)
+  {
+    const cursor = await initialSyncCursor(db, owner.user.id);
+    const engFeed = await db.prepare(
+      'SELECT id, xml_url, NULL AS builder_source_url, NULL AS builder_selector, NULL AS builder_title FROM feeds WHERE xml_url = ?'
+    ).bind(slapChannelFeedUrl('team-1', 'ch-eng')).first();
+    assert.ok(engFeed);
+
+    const loaded = await loadStoredFeed(env, engFeed);
+    assert.equal(loaded.xmlUrl, engFeed.xml_url);
+
+    extraRefreshMessage = true;
+    const progress = { done: 0, inserted: 0 };
+    await refreshStoredFeeds(env, [engFeed], progress);
+    assert.equal(progress.inserted, 1);
+
+    const delta = await readerDelta(db, owner.user.id, cursor);
+    assert.equal(delta.changed, true);
+    const newArticle = delta.articles.find((a) => a.guid === 'slap:msg-1-new');
+    assert.ok(newArticle, 'readerDelta must include newly synced Slap message');
+    assert.equal(newArticle.body_deferred, false, 'Slap message must carry inline body in delta');
+    assert.match(newArticle.content_html || '', /동기화로 새로 들어온 Slap 메시지/);
+  }
+
+  // 8. slapFolderIds + Sidebar · MobileLibrary · ArticleDrawer SSR 렌더링 검증
+  {
+    const bootstrapRes = await app.request('/api/bootstrap', {
+      headers: { authorization: `Bearer ${owner.token}` },
+    }, env);
+    assert.equal(bootstrapRes.status, 200);
+    const data = await bootstrapRes.json();
+
+    // 일반 폴더 하나 추가해 분리 확인
+    data.folders.push({ id: 'fld-regular', name: 'Tech News', color: '#10b981', sort_order: 1 });
+    data.subscriptions.push({
+      id: 'sub-regular',
+      feed_id: 'feed-regular',
+      folder_id: 'fld-regular',
+      title: 'Regular Blog',
+      xml_url: 'https://blog.example.test/rss.xml',
+      html_url: 'https://blog.example.test',
+      favicon_url: null,
+      total_count: 1,
+      unread_count: 1,
+      saved_count: 0,
+      paused_at: null,
+    });
+
+    const detectedSlapFolders = slapFolderIds(data.folders, data.subscriptions);
+    assert.equal(detectedSlapFolders.has('fld-regular'), false);
+    const alphaFolder = data.folders.find((f) => f.name === 'Alpha Studio');
+    assert.ok(alphaFolder && detectedSlapFolders.has(alphaFolder.id));
+
+    const sidebarHtml = renderToStaticMarkup(React.createElement(Sidebar, {
+      ...data,
+      user: owner.user,
+      unreadOnly: false,
+      activeScope: 'all',
+      activeFolderId: null,
+      activeFeedId: null,
+      isDark: true,
+      mobileOpen: false,
+      onSelectScope() {},
+      onSelectLibraryTab() {},
+      onOpenDiscover() {},
+      onCreateFolder: async () => {},
+      onDeleteFolder: async () => {},
+      onUnsubscribe: async () => {},
+      onToggleUpdates() {},
+      onLogout() {},
+      onCloseMobile() {},
+    }));
+    const sidebarText = sidebarHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    assert.match(sidebarText, /Slap \(3\)/, 'Sidebar renders Slap section with total Slap channels');
+    assert.match(sidebarText, /Alpha Studio/, 'Sidebar renders Slap workspace folder');
+    assert.match(sidebarText, /#ops 1/, 'Sidebar renders uncategorized Slap channel in Slap section');
+    assert.equal((sidebarHtml.match(/data-folder-id="/g) || []).length, data.folders.length, 'Slap folders are not duplicated in regular folders');
+    assert.equal((sidebarHtml.match(/>#ops</g) || []).length, 1, 'uncategorized Slap channel is not duplicated in regular unfiled feeds');
+
+    const mobileHtml = renderToStaticMarkup(React.createElement(MobileLibrary, {
+      user: owner.user,
+      folders: data.folders,
+      subscriptions: data.subscriptions,
+      counts: data.counts,
+      countTab: 'all',
+      onChangeCountTab() {},
+      onSelectTab() {},
+      onSelectFolder() {},
+      onSelectFeed() {},
+      onAdd() {},
+      onRefresh() {},
+      refreshing: false,
+      onCreateFolder: async () => {},
+      onDeleteFolder() {},
+      onUnsubscribe() {},
+      onToggleUpdates() {},
+      onLogout() {},
+      isDark: true,
+      onToggleTheme() {},
+      isKo: true,
+      onToggleLanguage() {},
+      feedexAppInstalled: false,
+    }));
+    const mobileText = mobileHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    assert.match(mobileText, /Slap/, 'MobileLibrary renders Slap section');
+    assert.equal((mobileHtml.match(/<span>#ops<\/span>/g) || []).length, 1, 'MobileLibrary keeps ungrouped Slap channel only in Slap section');
+
+    // ArticleDrawer SSR: Slap 메시지는 feed 모드만 노출하고 원문 문구 대신 Slap 라벨 사용
+    const slapArticle = {
+      id: 'art-slap-1',
+      feed_id: 'feed-slap-1',
+      feed_title: 'Alpha Studio · #engineering',
+      feed_favicon: null,
+      feed_html_url: 'https://slap.jyk.workers.dev/?team=team-1&open=ch-eng',
+      title: '배포 완료',
+      url: slapMessageUrl('team-1', 'ch-eng', 'msg-1'),
+      author: 'Alice',
+      summary: '배포 완료',
+      content_html: '<p><strong>배포 완료</strong></p>',
+      thumbnail_url: null,
+      published_at: new Date().toISOString(),
+      is_read: false,
+      is_saved: false,
+    };
+    const drawerHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {
+      article: slapArticle,
+      accountId: owner.user.id,
+      resources: { articles: [], total: 1 },
+      onClose() {},
+      onToggleRead() {},
+      onToggleSaved() {},
+      onUpdateArticleFields() {},
+      viewMode: 'web',
+      onChangeViewMode() {},
+      onNavigateRelative() {},
+      hasPrev: false,
+      hasNext: false,
+      isDark: true,
+    }));
+    assert.match(drawerHtml, /Slap에서 보기|Open in Slap/);
+    assert.doesNotMatch(drawerHtml, /원문 사이트에서 보기|View on the original site/);
+    assert.doesNotMatch(drawerHtml, /title="리더|title="Reader/);
+    assert.doesNotMatch(drawerHtml, /title="웹|title="Web/);
+  }
+
+  console.log(
+    'PASS: /api/slap/config & /channels, slapChannelToParsedFeed rich text/quote/preview/files, signed /slap-asset privacy & streaming, /api/slap/subscribe workspace/single modes & dedupe, preview/subscriptions/OPML permission checks, loadStoredFeed & readerDelta inline body, Sidebar/MobileLibrary/ArticleDrawer Slap UI.'
+  );
+} finally {
+  await vite.close();
+}

@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { xFolderIds } from '../client/xTimeline';
 import { isXProfileFeed } from '../shared/xFeed';
+import { isSlapChannelFeed, slapFolderIds } from '../shared/slapFeed';
+import { SlapLogo } from './SlapLogo';
 import { XLogo } from './XTimeline';
 import type {
   FolderItem,
@@ -47,7 +49,7 @@ interface SidebarProps {
     feedId?: string | null
   ) => void;
   onSelectLibraryTab: (tab: 'all' | 'unread' | 'saved') => void;
-  onOpenDiscover: (initialTab?: 'curated' | 'opml') => void;
+  onOpenDiscover: (initialTab?: 'curated' | 'opml' | 'x' | 'slap') => void;
   onCreateFolder: (name: string) => Promise<void>;
   onDeleteFolder: (folderId: string) => Promise<void>;
   onUnsubscribe: (subscriptionId: string, title: string) => Promise<void>;
@@ -115,12 +117,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const getFeedCount = (sub: SubscriptionItem) => libraryTab === 'saved' ? sub.saved_count : libraryTab === 'unread' ? sub.unread_count : sub.total_count;
   const libraryCount = libraryTab === 'saved' ? counts.savedCount : libraryTab === 'unread' ? counts.totalUnread : counts.totalArticles;
   const isAllArticlesActive = activeScope === 'all' || activeScope === 'saved';
-  // 안의 피드가 모두 X 계정인 폴더는 일반 폴더와 떼어 X 구역에 둔다.
+  // 안의 피드가 모두 X 계정이거나 Slap 채널인 폴더는 일반 폴더와 떼어 각 전용 구역에 둔다.
   const xFolders = xFolderIds(folders, subscriptions);
-  const regularFolders = visibleFolders.filter((folder) => !xFolders.has(folder.id));
+  const slapFolders = slapFolderIds(folders, subscriptions);
+  const regularFolders = visibleFolders.filter((folder) => !xFolders.has(folder.id) && !slapFolders.has(folder.id));
   const xVisibleFolders = visibleFolders.filter((folder) => xFolders.has(folder.id));
+  const slapVisibleFolders = visibleFolders.filter((folder) => slapFolders.has(folder.id));
+  const slapUncategorizedSubs = uncategorizedSubs.filter((sub) => isSlapChannelFeed(sub.xml_url));
+  const regularUncategorizedSubs = uncategorizedSubs.filter((sub) => !isSlapChannelFeed(sub.xml_url));
+  const totalSlapChannels = subscriptions.filter((sub) => isSlapChannelFeed(sub.xml_url)).length;
 
-  // 폴더 한 칸과 그 안의 피드. 일반 폴더와 X 폴더가 함께 쓴다.
+  // 일반·X·Slap 피드 한 줄을 공통으로 그린다.
+  const feedItem = (sub: SubscriptionItem) => {
+    const isFeedActive =
+      activeScope === 'feed' && activeFeedId === sub.feed_id;
+    const isSlap = isSlapChannelFeed(sub.xml_url);
+    return (
+      <div
+        key={sub.id}
+        data-feed-id={sub.feed_id}
+        onClick={() => {
+          onSelectScope('feed', null, sub.feed_id);
+          onCloseMobile();
+        }}
+        className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+          isFeedActive
+            ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
+            : isDark
+            ? 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+            : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {sub.favicon_url ? (
+            <img
+              src={sub.favicon_url}
+              alt=""
+              className={`w-3.5 h-3.5 shrink-0 ${isXProfileFeed(sub.xml_url) ? 'rounded-full' : 'rounded-sm'}`}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : isSlap ? (
+            <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
+          ) : (
+            <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+          )}
+          <span className={`truncate ${sub.paused_at ? 'opacity-60' : ''}`}>{sub.title}</span>
+          {sub.paused_at && <Pause role="img" aria-label={t('업데이트 중지됨', 'Updates paused')} className="w-3 h-3 shrink-0 text-slate-500" />}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {getFeedCount(sub) > 0 && (
+            <span className="text-[11px] text-slate-500">
+              {getFeedCount(sub)}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleUpdates(sub);
+            }}
+            title={sub.paused_at ? t('업데이트 다시 받기', 'Resume updates') : t('업데이트 중지', 'Pause updates')}
+            className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-emerald-400 transition cursor-pointer"
+          >
+            {sub.paused_at ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUnsubscribe(sub.id, sub.title);
+            }}
+            title={t('구독 취소', 'Unsubscribe')}
+            className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 transition cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // 폴더 한 칸과 그 안의 피드. 일반 폴더·X 폴더·Slap 폴더가 함께 쓴다.
   const folderBlock = (folder: FolderItem) => {
     const folderSubs = visibleSubscriptions.filter(
       (s) => s.folder_id === folder.id
@@ -164,6 +243,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
             {xFolders.has(folder.id) ? (
               <XLogo className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-white' : 'text-slate-900'}`} />
+            ) : slapFolders.has(folder.id) ? (
+              <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
             ) : isCollapsed ? (
               <Folder className="w-4 h-4 text-emerald-400 shrink-0" />
             ) : (
@@ -199,74 +280,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {t('비어 있는 폴더', 'Empty folder')}
               </div>
             ) : (
-              folderSubs.map((sub) => {
-                const isFeedActive =
-                  activeScope === 'feed' && activeFeedId === sub.feed_id;
-                return (
-                  <div
-                    key={sub.id}
-                    data-feed-id={sub.feed_id}
-                    onClick={() => {
-                      onSelectScope('feed', null, sub.feed_id);
-                      onCloseMobile();
-                    }}
-                    className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                      isFeedActive
-                        ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
-                        : isDark
-                        ? 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                        : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {sub.favicon_url ? (
-                        <img
-                          src={sub.favicon_url}
-                          alt=""
-                          className={`w-3.5 h-3.5 shrink-0 ${isXProfileFeed(sub.xml_url) ? 'rounded-full' : 'rounded-sm'}`}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display =
-                              'none';
-                          }}
-                        />
-                      ) : (
-                        <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      )}
-                      <span className={`truncate ${sub.paused_at ? 'opacity-60' : ''}`}>{sub.title}</span>
-                      {sub.paused_at && <Pause role="img" aria-label={t('업데이트 중지됨', 'Updates paused')} className="w-3 h-3 shrink-0 text-slate-500" />}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {getFeedCount(sub) > 0 && (
-                        <span className="text-[11px] text-slate-500">
-                          {getFeedCount(sub)}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleUpdates(sub);
-                        }}
-                        title={sub.paused_at ? t('업데이트 다시 받기', 'Resume updates') : t('업데이트 중지', 'Pause updates')}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-emerald-400 transition cursor-pointer"
-                      >
-                        {sub.paused_at ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onUnsubscribe(sub.id, sub.title);
-                        }}
-                        title={t('구독 취소', 'Unsubscribe')}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+              folderSubs.map(feedItem)
             )}
           </div>
         )}
@@ -365,6 +379,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </section>
           )}
 
+          {/* Slap 구역: Slap 채널만 담은 폴더와 미분류 채널 */}
+          {(slapVisibleFolders.length > 0 || slapUncategorizedSubs.length > 0) && (
+            <section aria-label="Slap">
+              <div className="flex items-center gap-1.5 px-2 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                <span>Slap ({totalSlapChannels})</span>
+              </div>
+              <div className="space-y-1.5">
+                {slapVisibleFolders.map(folderBlock)}
+                {slapUncategorizedSubs.length > 0 && (
+                  <div className="space-y-0.5">{slapUncategorizedSubs.map(feedItem)}</div>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* 폴더와 피드 영역 */}
           <div>
             <div className="flex items-center justify-between px-2 mb-2">
@@ -411,75 +441,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {regularFolders.map(folderBlock)}
 
               {/* 미분류 구독 */}
-              {uncategorizedSubs.length > 0 && (
+              {regularUncategorizedSubs.length > 0 && (
                 <div className="pt-1 space-y-0.5">
                   <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-500">
                     {t('미분류 피드', 'Unfiled feeds')}
                   </div>
-                  {uncategorizedSubs.map((sub) => {
-                    const isFeedActive =
-                      activeScope === 'feed' && activeFeedId === sub.feed_id;
-                    return (
-                      <div
-                        key={sub.id}
-                                data-feed-id={sub.feed_id}
-                        onClick={() => {
-                          onSelectScope('feed', null, sub.feed_id);
-                          onCloseMobile();
-                        }}
-                        className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                          isFeedActive
-                            ? 'bg-emerald-500/15 text-emerald-400 font-semibold'
-                            : isDark
-                            ? 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                            : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {sub.favicon_url ? (
-                            <img
-                              src={sub.favicon_url}
-                              alt=""
-                              className={`w-3.5 h-3.5 shrink-0 ${isXProfileFeed(sub.xml_url) ? 'rounded-full' : 'rounded-sm'}`}
-                            />
-                          ) : (
-                            <Rss className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                          )}
-                          <span className={`truncate ${sub.paused_at ? 'opacity-60' : ''}`}>{sub.title}</span>
-                          {sub.paused_at && <Pause role="img" aria-label={t('업데이트 중지됨', 'Updates paused')} className="w-3 h-3 shrink-0 text-slate-500" />}
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {getFeedCount(sub) > 0 && (
-                            <span className="text-[11px] text-slate-500">
-                              {getFeedCount(sub)}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleUpdates(sub);
-                            }}
-                            title={sub.paused_at ? t('업데이트 다시 받기', 'Resume updates') : t('업데이트 중지', 'Pause updates')}
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-emerald-400 transition cursor-pointer"
-                          >
-                            {sub.paused_at ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onUnsubscribe(sub.id, sub.title);
-                            }}
-                            title={t('구독 취소', 'Unsubscribe')}
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {regularUncategorizedSubs.map(feedItem)}
                 </div>
               )}
             </div>

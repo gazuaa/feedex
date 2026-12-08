@@ -49,6 +49,7 @@ import { htmlToText, openInDeepL } from '../client/deeplWeb';
 import { TextSizeControl } from './ReadingSettings';
 import { useOutsideDismiss } from '../client/outsideDismiss';
 import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebPage';
+import { isSlapMessageUrl } from '../shared/slapFeed';
 import { isXStatusUrl } from '../shared/xFeed';
 import { xThreadPreview } from '../client/xThreadPreview';
 import { retryChallenged } from '../client/publicWebCopy';
@@ -294,14 +295,15 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const shownArticleId = useRef(article?.id); shownArticleId.current = article?.id;
   const [frame, setFrame] = useState<{ articleId: string; embeddable: boolean; url: string; reason?: string; layoutWidth?: number } | null>(null);
   const [readerRetry, setReaderRetry] = useState(0);
-  const mode = viewMode;
+  const slapPost = Boolean(article && isSlapMessageUrl(article.url));
+  const mode = slapPost ? 'feed' : viewMode;
   const xPost = Boolean(article && isXStatusUrl(article.url));
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
   // 저장된 요약은 본문 위에 펼쳐 둔다. 웹 보기에서는 사이트를 가리므로 누를 때만 연다.
   const currentAiSummary = isCurrentSummary(article?.ai_summary, xPost ? 'x' : undefined) ? article?.ai_summary : null;
-  const [aiOpen, setAiOpen] = useState(Boolean(currentAiSummary) && viewMode !== 'web');
+  const [aiOpen, setAiOpen] = useState(Boolean(currentAiSummary) && mode !== 'web');
   const summaryRequest = useRef<AbortController | null>(null);
   const summaryScope = `${accountId}:${article?.id || ''}`;
   const currentSummaryScope = useRef(summaryScope); currentSummaryScope.current = summaryScope;
@@ -1142,7 +1144,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
             }`}
           >
-            {[...VIEW_MODES, ...(onOpenDirectly ? [{ id: 'direct', ...DIRECT_OPTION } as const] : [])].map(({ id, label, title, Icon }) => {
+            {[...(slapPost ? VIEW_MODES.filter((item) => item.id === 'feed') : VIEW_MODES), ...(onOpenDirectly ? [{ id: 'direct', ...DIRECT_OPTION } as const] : [])].map(({ id, label, title, Icon }) => {
               // 선택 표시는 지금 보이는 보기를 따른다. 원문 바로 열기는 목록에서 누를 때의 동작이라 선택으로 보이지 않게 하고, 켜져 있는지는 설명으로만 알린다.
               const selected = id !== 'direct' && mode === id;
               const directOn = id === 'direct' && opensDirectly;
@@ -1521,7 +1523,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 rel="noopener noreferrer"
                 className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition"
               >
-                <span>{t('원문 사이트에서 보기', 'View on the original site')}</span>
+                <span>{slapPost ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 보기', 'View on the original site')}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -1581,7 +1583,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <button disabled={refreshing} onClick={() => { closeMobileMenu(); void refreshArticle(); }}><RotateCw size={18} className={refreshing ? 'animate-spin' : undefined} />{t('기사 새로고침', 'Refresh article')}</button>
             <p className="feedex-mobile-menu-label">{siteShown ? t('사이트 확대·축소', 'Site zoom') : t('글자 크기', 'Text size')}</p>
             {sizeControl('feedex-mobile-zoom')}
-            <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{t('원문 사이트 열기', 'Open original site')}</a>
+            <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{slapPost ? t('Slap에서 열기', 'Open in Slap') : t('원문 사이트 열기', 'Open original site')}</a>
           </div> : mobileMenu === 'share' ? <ArticleShareMenu article={article} isDark={isDark} isMobile popover onClose={closeMobileMenu} onCopyLink={copySharedArticle} onNotice={onNotice} /> : <div className="feedex-mobile-reader-menu feedex-mobile-assist-menu" aria-label={t('번역 및 AI 요약', 'Translation and AI summary')}>
             <button aria-pressed={showTranslation} onClick={() => { closeMobileMenu(); toggleTranslation(); }}>{translating ? <Loader2 size={18} className="animate-spin" /> : <Languages size={18} />}{translateAction}</button>
             <button aria-pressed={aiOpen} onClick={() => { closeMobileMenu(); toggleAiSummary(); }}><Sparkles size={18} />{aiAction}</button>

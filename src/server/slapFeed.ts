@@ -1,0 +1,324 @@
+import { t } from '../shared/i18n';
+import {
+  SLAP_ORIGIN,
+  parseSlapChannelFeed,
+  slapChannelFeedUrl,
+  slapChannelHtmlUrl,
+  slapMessageUrl,
+  type SlapChannelFeedData,
+  type SlapMessageInfo,
+} from '../shared/slapFeed';
+import { sanitizeContentHtml, type ParsedArticle, type ParsedFeed } from './rssParser';
+import { signSlapAsset } from './pageAssets';
+import type { Env } from './types';
+
+export class SlapFeedError extends Error {
+  constructor(message: string, readonly status = 502) {
+    super(message);
+    this.name = 'SlapFeedError';
+  }
+}
+
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const decodeEntities = (value: string) =>
+  value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(decodeEntities(raw).trim());
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Slack·Slap 마크업을 목록 제목·요약용 평문으로 바꾼다. */
+export function slapPlainText(body: string, max = 200): string {
+  const text = String(body ?? '')
+    .replace(/<(https?:\/\/[^>|]+)\|([^>]+)>/g, '$2')
+    .replace(/<(https?:\/\/[^>]+)>/g, '$1')
+    .replace(/<@[A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${name}` : '@멤버'))
+    .replace(/<#[A-Z0-9]+\|([^>]+)>/g, '#$1')
+    .replace(/[*_~`]/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function formatInlineMarkup(line: string): string {
+  const pattern = /(`[^`\n]+`|<https?:\/\/[^>]+>|https?:\/\/[^\s<>]+|<@[A-Z0-9]+(?:\|[^>]+)?>|<#[A-Z0-9]+\|[^>]+>|\*[^*\n]+\*|\b_[^_\n]+_\b|~[^~\n]+~)/g;
+  return line
+    .split(pattern)
+    .filter((piece) => piece !== '')
+    .map((piece) => {
+      if (/^`[^`\n]+`$/.test(piece)) {
+        return `<code>${escapeHtml(decodeEntities(piece.slice(1, -1)))}</code>`;
+      }
+      if (/^<@[A-Z0-9]+(?:\|([^>]+))?>$/.test(piece)) {
+        const name = /^<@[A-Z0-9]+(?:\|([^>]+))?>$/.exec(piece)?.[1];
+        return `<strong>${escapeHtml(name ? `@${name}` : '@멤버')}</strong>`;
+      }
+      if (/^<#[A-Z0-9]+\|([^>]+)>$/.test(piece)) {
+        const ch = /^<#[A-Z0-9]+\|([^>]+)>$/.exec(piece)?.[1] || '';
+        return `<strong>#${escapeHtml(ch)}</strong>`;
+      }
+      if (/^<?https?:\/\//.test(piece)) {
+        const stripped = piece.replace(/^<|>$/g, '');
+        const pipe = stripped.indexOf('|');
+        const rawUrl = pipe < 0 ? stripped : stripped.slice(0, pipe);
+        const rawLabel = pipe < 0 ? stripped : stripped.slice(pipe + 1);
+        const href = safeHttpUrl(rawUrl);
+        const label = decodeEntities(rawLabel || rawUrl);
+        return href ? `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>` : escapeHtml(label);
+      }
+      if (/^\*[^*\n]+\*$/.test(piece)) {
+        return `<strong>${formatInlineMarkup(piece.slice(1, -1))}</strong>`;
+      }
+      if (/^_[^_\n]+_$/.test(piece)) {
+        return `<em>${formatInlineMarkup(piece.slice(1, -1))}</em>`;
+      }
+      if (/^~[^~\n]+~$/.test(piece)) {
+        return `<del>${formatInlineMarkup(piece.slice(1, -1))}</del>`;
+      }
+      return escapeHtml(decodeEntities(piece));
+    })
+    .join('');
+}
+
+/** Slap 메시지 본문(코드블록·인용·목록·링크·강조)을 리더 HTML로 변환한다. */
+export function slapRichTextToHtml(body: string): string {
+  const source = String(body ?? '');
+  if (!source.trim()) return '';
+  const blocks: string[] = [];
+  const codeSegments = source.split(/(```[\s\S]*?```)/g);
+
+  for (const segment of codeSegments) {
+    if (!segment) continue;
+    if (/^```[\s\S]*```$/.test(segment)) {
+      const code = segment.slice(3, -3).replace(/^\n/, '');
+      blocks.push(`<pre><code>${escapeHtml(decodeEntities(code))}</code></pre>`);
+      continue;
+    }
+
+    const lines = segment.split(/\r?\n/);
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      if (/^---+\s*$/.test(line)) {
+        blocks.push('<hr>');
+        i++;
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+          i++;
+        }
+        blocks.push(`<blockquote><p>${quoteLines.map(formatInlineMarkup).join('<br>')}</p></blockquote>`);
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(`<li>${formatInlineMarkup(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ol>${items.join('')}</ol>`);
+        continue;
+      }
+      if (/^\s*[•*-]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[•*-]\s+/.test(lines[i])) {
+          items.push(`<li>${formatInlineMarkup(lines[i].replace(/^\s*[•*-]\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ul>${items.join('')}</ul>`);
+        continue;
+      }
+      const paraLines: string[] = [];
+      while (
+        i < lines.length
+        && lines[i].trim()
+        && !/^---+\s*$/.test(lines[i])
+        && !/^\s*>\s?/.test(lines[i])
+        && !/^\s*\d+\.\s+/.test(lines[i])
+        && !/^\s*[•*-]\s+/.test(lines[i])
+      ) {
+        paraLines.push(lines[i]);
+        i++;
+      }
+      if (paraLines.length) {
+        blocks.push(`<p>${paraLines.map(formatInlineMarkup).join('<br>')}</p>`);
+      }
+    }
+  }
+  return blocks.join('\n');
+}
+
+function messagePublishedIso(ts: string): string {
+  const sec = Number(ts);
+  if (Number.isFinite(sec) && sec > 0) {
+    return new Date(Math.floor(sec * 1000)).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function messageTitle(msg: SlapMessageInfo): string {
+  const trimmed = (msg.body || '').trim();
+  const isBareUrl = /^<?https?:\/\/[^\s<>]+>?$/i.test(trimmed);
+  let headline = '';
+  if (isBareUrl && msg.previews[0]?.title) {
+    headline = msg.previews[0].title.trim();
+  } else {
+    headline = trimmed
+      .split(/\r?\n/)
+      .map((line) => slapPlainText(line, 120))
+      .find(Boolean) || '';
+  }
+  if (!headline) {
+    headline = msg.previews[0]?.title || msg.files[0]?.name || t('Slap 메시지', 'Slap message');
+  }
+  const prefixed = msg.threadTs ? `↳ ${headline}` : headline;
+  return prefixed.length > 120 ? `${prefixed.slice(0, 119)}…` : prefixed;
+}
+
+function messageSummary(msg: SlapMessageInfo): string | null {
+  const parts = [
+    slapPlainText(msg.body, 220),
+    msg.previews[0]?.description ? slapPlainText(msg.previews[0].description, 120) : '',
+  ].filter(Boolean);
+  const combined = parts.join(' — ');
+  if (!combined) return null;
+  return combined.length > 260 ? `${combined.slice(0, 259)}…` : combined;
+}
+
+/** Slap 채널 응답을 FeedEx `ParsedFeed`로 변환한다. */
+export function slapChannelToParsedFeed(
+  data: SlapChannelFeedData,
+  env: Pick<Env, 'X_SETTINGS_SECRET'>,
+  origin = 'https://feedex.jyk.workers.dev',
+): ParsedFeed {
+  const { team, channel, messages } = data;
+  const xmlUrl = slapChannelFeedUrl(team.id, channel.id);
+  const htmlUrl = slapChannelHtmlUrl(team.id, channel.id);
+  const title = channel.kind === 'dm' ? `DM · ${channel.name}` : `#${channel.name}`;
+  const description = channel.topic || `${team.name} · Slap`;
+
+  const articles: ParsedArticle[] = messages.map((msg) => {
+    const publishedAt = messagePublishedIso(msg.ts);
+    const parts: string[] = [];
+
+    if (msg.threadTs) {
+      const parentWho = msg.parentName ? `<strong>${escapeHtml(msg.parentName)}</strong>: ` : '';
+      const parentSummary = msg.parentBody
+        ? escapeHtml(slapPlainText(msg.parentBody, 160))
+        : msg.parentBody === ''
+          ? escapeHtml(t('삭제된 메시지', 'Deleted message'))
+          : escapeHtml(t('원본 스레드 메시지', 'Original thread message'));
+      parts.push(`<blockquote><p>${parentWho}${parentSummary}</p></blockquote>`);
+    }
+
+    const bodyHtml = slapRichTextToHtml(msg.body);
+    if (bodyHtml) parts.push(bodyHtml);
+
+    let firstImageThumb: string | null = null;
+    const otherFiles: typeof msg.files = [];
+
+    for (const file of msg.files) {
+      if (file.isImage) {
+        const assetUrl = signSlapAsset(env, origin, {
+          teamId: team.id,
+          channelId: channel.id,
+          messageId: msg.id,
+          fileId: file.id,
+        });
+        if (assetUrl) {
+          if (!firstImageThumb) firstImageThumb = assetUrl;
+          parts.push(`<figure><img src="${escapeHtml(assetUrl)}" alt="${escapeHtml(file.name)}" loading="lazy" /></figure>`);
+        } else {
+          otherFiles.push(file);
+        }
+      } else {
+        otherFiles.push(file);
+      }
+    }
+
+    if (otherFiles.length > 0) {
+      parts.push(`<ul>${otherFiles.map((file) => `<li>📎 ${escapeHtml(file.name)}</li>`).join('')}</ul>`);
+    }
+
+    let firstPreviewThumb: string | null = null;
+    for (const preview of msg.previews) {
+      const href = safeHttpUrl(preview.url);
+      if (!href) continue;
+      const previewImg = preview.image && /^https:\/\//i.test(preview.image) ? safeHttpUrl(preview.image) : null;
+      if (previewImg && !firstPreviewThumb) firstPreviewThumb = previewImg;
+      const site = preview.site ? `<small>${escapeHtml(preview.site)}</small><br>` : '';
+      const heading = preview.title ? `<strong>${escapeHtml(preview.title)}</strong>` : escapeHtml(href);
+      const desc = preview.description ? `<br><span>${escapeHtml(preview.description)}</span>` : '';
+      const imgTag = previewImg ? `<p><img src="${escapeHtml(previewImg)}" alt="" loading="lazy" /></p>` : '';
+      parts.push(`<blockquote class="feedex-slap-preview">${imgTag}<p>${site}<a href="${escapeHtml(href)}">${heading}</a>${desc}</p></blockquote>`);
+    }
+
+    if (msg.replies > 0 && !msg.threadTs) {
+      parts.push(`<p><small>${escapeHtml(t(`스레드 답글 ${msg.replies}개`, `${msg.replies} thread replies`))}</small></p>`);
+    }
+
+    const rawHtml = parts.join('\n') || `<p>${escapeHtml(messageTitle(msg))}</p>`;
+    const contentHtml = sanitizeContentHtml(rawHtml, htmlUrl) || null;
+
+    return {
+      guid: `slap:${msg.id}`,
+      title: messageTitle(msg),
+      url: slapMessageUrl(team.id, channel.id, msg.id),
+      author: msg.name || null,
+      summary: messageSummary(msg),
+      contentHtml,
+      thumbnailUrl: firstImageThumb || firstPreviewThumb || null,
+      publishedAt,
+      originalPublishedAt: publishedAt,
+      dateSource: 'original',
+    };
+  });
+
+  return {
+    xmlUrl,
+    htmlUrl,
+    title,
+    description,
+    faviconUrl: `${SLAP_ORIGIN}/favicon.svg`,
+    articles,
+  };
+}
+
+/** 서비스 바인딩을 통해 Slap 채널 메시지를 읽어 `ParsedFeed`로 반환한다. */
+export async function fetchSlapChannelFeed(
+  env: Pick<Env, 'SLAP' | 'X_SETTINGS_SECRET'>,
+  xmlUrl: string,
+  email: string,
+  origin = 'https://feedex.jyk.workers.dev',
+): Promise<ParsedFeed> {
+  const target = parseSlapChannelFeed(xmlUrl);
+  if (!target) {
+    throw new SlapFeedError(t('올바른 Slap 채널 피드 주소가 아닙니다.', 'Not a valid Slap channel feed URL.'), 400);
+  }
+  if (!env.SLAP?.readChannel) {
+    throw new SlapFeedError(t('Slap 서비스가 연결되어 있지 않습니다.', 'Slap service binding is unavailable.'), 503);
+  }
+  const data = await env.SLAP.readChannel(email, target.teamId, target.channelId, { limit: 50 });
+  if (!data) {
+    throw new SlapFeedError(t('Slap 채널을 찾을 수 없거나 접근 권한이 없습니다.', 'Slap channel not found or you do not have access.'), 403);
+  }
+  return slapChannelToParsedFeed(data, env, origin);
+}

@@ -18,6 +18,7 @@ import { CURATED_FEEDS, localizedCuratedFeeds } from './curatedFeeds';
 import type { OpmlFeed } from '../shared/opml';
 import { normalizeFeedUrl } from '../shared/feedDiscovery';
 import { xRoutes } from './xConnection';
+import { slapRoutes } from './slapRoutes';
 import { feedHistoryRoutes } from './feedHistory';
 import { fetchXOlderPage, providers as xProviders, XFeedError, xOlderPage } from './xFeed';
 import { fetchXProfileCard } from './xProfileCard';
@@ -25,6 +26,8 @@ import { mirrorStatuses, staleXAccounts } from './xMirrorHealth';
 import { inheritXView, saveXView } from './xViews';
 import { fetchXThread, refreshXCardImages, verifiedXThread, xStatusUrl, xThreadSummaryPosts, xThreadTranslationBody, xThreadWithProof } from './xThread';
 import { isXProfileFeed, xProfile, xStatusId } from '../shared/xFeed';
+import { isSlapChannelFeed, isSlapMessageUrl } from '../shared/slapFeed';
+import { SlapFeedError, fetchSlapChannelFeed } from './slapFeed';
 import { importOpmlFeed, OpmlSourceError } from './opmlImporter';
 import { requestLang, runWithLang } from './requestLang';
 import { lang, t } from '../shared/i18n';
@@ -536,6 +539,7 @@ app.get('/api/bootstrap', async (c) => {
 });
 
 app.route('/api/x', xRoutes);
+app.route('/api/slap', slapRoutes);
 app.route('/api/feeds', feedHistoryRoutes);
 
 function feedPreviewResponse(parsed: ParsedFeed) {
@@ -555,8 +559,12 @@ app.post('/api/discover/preview', async (c) => {
   const url = typeof body?.url === 'string' ? normalizeFeedUrl(body.url) : null;
   if (!url) return c.json({ error: t('올바른 RSS 또는 웹사이트 주소를 입력해 주세요.', "Enter a valid RSS or website URL.") }, 400);
   try {
-    return c.json(feedPreviewResponse(await fetchAndParseFeed(url, c.env.DB)));
+    const parsed = isSlapChannelFeed(url)
+      ? await fetchSlapChannelFeed(c.env, url, c.get('user').email, new URL(c.req.url).origin)
+      : await fetchAndParseFeed(url, c.env.DB);
+    return c.json(feedPreviewResponse(parsed));
   } catch (error) {
+    if (error instanceof SlapFeedError) return c.json({ error: error.message }, error.status === 403 ? 403 : 502);
     if (error instanceof XFeedError) return c.json({ error: error.message }, 502);
     return c.json({ error: t('피드를 찾지 못했습니다. RSS 주소와 연결 상태를 확인한 뒤 다시 시도해 주세요.', "Could not find a feed. Check the RSS address and connection, then try again.") }, 502);
   }
@@ -790,9 +798,11 @@ app.post('/api/subscriptions', async (c) => {
 
   let parsed;
   try {
-    parsed = await fetchAndParseFeed(rawUrl, c.env.DB);
+    parsed = isSlapChannelFeed(rawUrl)
+      ? await fetchSlapChannelFeed(c.env, rawUrl, user.email, new URL(c.req.url).origin)
+      : await fetchAndParseFeed(rawUrl, c.env.DB);
   } catch (error) {
-    return c.json({ error: new OpmlSourceError(error).message }, 502);
+    return c.json({ error: new OpmlSourceError(error).message }, error instanceof SlapFeedError && error.status === 403 ? 403 : 502);
   }
   const { feedId, insertedCount } = await upsertFeedAndArticles(c.env.DB, parsed);
 
@@ -970,7 +980,7 @@ app.post('/api/feeds/refresh', async (c) => {
   }
 
   const progress: RefreshProgress = { done: 0, inserted: 0 };
-  const work = refreshStoredFeeds(c.env, feedsToRefresh, progress).catch((error) => console.error('피드 새로고침 실패:', error instanceof Error ? error.message : error));
+  const work = refreshStoredFeeds(c.env, feedsToRefresh, progress, user.email).catch((error) => console.error('피드 새로고침 실패:', error instanceof Error ? error.message : error));
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, FEED_REFRESH_WAIT_MS); })]);
   clearTimeout(timer);
@@ -1431,6 +1441,7 @@ app.post('/api/articles/:id/thumbnail', async (c) => {
     return c.json(refreshed);
   }
   if (article.thumbnail_url) return c.json({ thumbnailUrl: article.thumbnail_url });
+  if (isSlapMessageUrl(article.url)) return c.json({ thumbnailUrl: null });
 
   const found = await fetchPreviewImage(article.url);
   if (found !== undefined) {
@@ -1590,7 +1601,7 @@ app.post('/api/articles/:id/reader-view', async (c) => {
 
 // 번역과 요약은 같은 리더 본문을 쓴다. 예전 미리보기는 원문에서 한 번 다시 받는다.
 async function readerBodyForArticleTools(env: Env, article: { id: string; url: string; title: string; content_html: string | null; full_content_html: string | null }, phone: boolean) {
-  if (xStatusUrl(article.url)) return null;
+  if (xStatusUrl(article.url) || isSlapMessageUrl(article.url)) return null;
   const cached = realFullContent(article.full_content_html);
   if (cached && !readerBodyNeedsRefresh(cached)) return cached;
   const { fullContentHtml } = await scrapeFullArticle(article.url, article.content_html, article.title, env, phone);
@@ -1657,7 +1668,7 @@ app.post('/api/articles/:id/translate', async (c) => {
     // 미러에서 대화를 아예 받지 못했어도 피드에 온 그 글은 번역할 수 있다. 글 안에서 연 다른 X 글은 피드 본문이 없다.
     if (!full && (linkedThread || !article.content_html?.trim())) return c.json({ error: t('X 글을 가져오지 못했어요. 대화를 다시 불러온 뒤 번역해 주세요.', "Could not load the X post. Reload the conversation before translating.") }, 422);
     if (!full) xNotice = t('공개 미러에서 대화를 받지 못해 피드에 온 글만 번역했어요.', 'The mirror did not return the conversation. Only the post from your feed was translated.');
-  } else if (source === 'full') {
+  } else if (source === 'full' && !isSlapMessageUrl(article.url)) {
     full = await readerBodyForArticleTools(c.env, article, body.phone === true);
     if (!full) return c.json({ error: t('기사 전체 본문을 가져오지 못했어요. 다시 시도하거나 원문에서 읽어 주세요.', "Could not load the full article. Try again or read the original.") }, 422);
   }
@@ -1931,7 +1942,7 @@ app.post('/api/opml/import', async (c) => {
     return c.json({ status: 'failed' as const, foldersCreated: 0, error, failureSaved: true });
   }
   try {
-    const result = await importOpmlFeed(c.env.DB, c.get('user').id, { ...item, xmlUrl });
+    const result = await importOpmlFeed(c.env.DB, c.get('user').id, { ...item, xmlUrl }, c.env, c.get('user').email, new URL(c.req.url).origin);
     await clearOpmlFailure(c.env.DB, c.get('user').id, xmlUrl, body.previousUrl || item.xmlUrl);
     return c.json(result);
   } catch (error) {

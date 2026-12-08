@@ -253,7 +253,7 @@ export const App: React.FC = () => {
   }, []);
 
   // 대화상자와 모바일 사이드바
-  const [discoverTab, setDiscoverTab] = useState<'curated' | 'opml' | 'x'>(() => {
+  const [discoverTab, setDiscoverTab] = useState<'curated' | 'opml' | 'x' | 'slap'>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.has('x_callback') ? 'x' : params.get('panel') === OPML_BROWSER_PANEL ? 'opml' : 'curated';
   });

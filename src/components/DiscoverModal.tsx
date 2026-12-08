@@ -15,6 +15,8 @@ import {
 import { FeedPreview } from './FeedPreview';
 import { OpmlImporter } from './OpmlImporter';
 import { XFollowingImporter } from './XFollowingImporter';
+import { SlapChannelImporter } from './SlapChannelImporter';
+import { SlapLogo } from './SlapLogo';
 import { RssBuilder } from './RssBuilder';
 import { SubscribeFolderStep, type FolderChoice } from './SubscribeFolderStep';
 import { matchesFeedSearch, normalizeFeedUrl } from '../shared/feedDiscovery';
@@ -37,7 +39,7 @@ const ALL_CATEGORIES = '__all__';
 
 interface DiscoverModalProps {
   isOpen: boolean;
-  initialTab: 'curated' | 'opml' | 'x';
+  initialTab: 'curated' | 'opml' | 'x' | 'slap';
   onClose: () => void;
   curatedFeeds: CuratedFeedItem[];
   folders: FolderItem[];
@@ -56,7 +58,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   onSubscribed,
   isDark,
 }) => {
-  const [tab, setTab] = useState<'curated' | 'opml' | 'x'>(initialTab);
+  const [tab, setTab] = useState<'curated' | 'opml' | 'x' | 'slap'>(initialTab);
   const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CATEGORIES);
   const [previewFeed, setPreviewFeed] = useState<CuratedFeedItem | null>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
@@ -77,7 +79,9 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   const opmlExport = React.useRef<AbortController | null>(null);
   const [xImporting, setXImporting] = useState(false);
   const [xAllowed, setXAllowed] = useState(false);
-  const modalBusy = opmlImporting || builderBusy || xImporting;
+  const [slapImporting, setSlapImporting] = useState(false);
+  const [slapAllowed, setSlapAllowed] = useState(false);
+  const modalBusy = opmlImporting || builderBusy || xImporting || slapImporting;
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -110,6 +114,12 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
       if (config.canUse === true) setXAllowed(true);
       else hideX();
     }).catch(() => { if (!controller.signal.aborted) hideX(); });
+    const hideSlap = () => { setSlapAllowed(false); setTab((current) => current === 'slap' ? 'curated' : current); };
+    apiRequest<{ available?: boolean }>('/api/slap/config', { signal: controller.signal }).then((config) => {
+      if (controller.signal.aborted) return;
+      if (config.available === true) setSlapAllowed(true);
+      else hideSlap();
+    }).catch(() => { if (!controller.signal.aborted) hideSlap(); });
     return () => controller.abort();
   }, [isOpen]);
 
@@ -401,6 +411,9 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
           {xAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('x')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'x' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
             <Users className="w-4 h-4" /><span>{t('X 팔로우', 'X follows')}</span>
           </button>}
+          {slapAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('slap')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'slap' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
+            <SlapLogo className="w-4 h-4 rounded-sm" /><span>Slap</span>
+          </button>}
         </div>
 
         {/* 안내 띠 */}
@@ -496,6 +509,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
           )}
 
           {tab === 'x' && xAllowed && <XFollowingImporter isDark={isDark} subscriptions={subscriptions} onBusyChange={setXImporting} onSubscribed={onSubscribed} />}
+          {tab === 'slap' && slapAllowed && <SlapChannelImporter isDark={isDark} subscriptions={subscriptions} onBusyChange={setSlapImporting} onSubscribed={onSubscribed} />}
 
           {/* OPML 가져오기 / 내보내기 */}
           <div className={tab === 'opml' ? 'space-y-6' : 'hidden'}>
