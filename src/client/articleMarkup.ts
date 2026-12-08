@@ -1,11 +1,11 @@
 import createDOMPurify from 'dompurify';
 import { articleAllAttributes, articleAttribute, articleTags, articleYoutube } from '../shared/articleMarkup';
-import { dropSiteClasses, X_THREAD_CLASSES } from '../shared/siteClasses';
+import { dropSiteClasses, SLAP_FEED_CLASSES, X_THREAD_CLASSES } from '../shared/siteClasses';
 
 let purifier: ReturnType<typeof createDOMPurify> | undefined;
 
 /** 서버나 기기에 이전에 저장한 본문도 실제 브라우저에 붙이기 전에 다시 정리한다. */
-export function sanitizeReaderMarkup(html: string, base: string, xThread = false): DocumentFragment | null {
+export function sanitizeReaderMarkup(html: string, base: string, xThread = false, slapFeed = false): DocumentFragment | null {
   if (!html || typeof window === 'undefined') return null;
   const sanitize = purifier ??= createDOMPurify(window);
   if (!sanitize.isSupported) return null;
@@ -30,6 +30,6 @@ export function sanitizeReaderMarkup(html: string, base: string, xThread = false
     if (tag === 'a' && node.hasAttribute('href')) { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
     if (tag === 'audio' || tag === 'video') node.setAttribute('controls', '');
   }
-  dropSiteClasses(content, xThread ? X_THREAD_CLASSES : undefined);
+  dropSiteClasses(content, xThread ? X_THREAD_CLASSES : slapFeed ? SLAP_FEED_CLASSES : undefined);
   return content;
 }

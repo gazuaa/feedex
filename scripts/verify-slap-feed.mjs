@@ -17,7 +17,7 @@ try {
   const { serveSlapAsset } = await vite.ssrLoadModule('/src/server/pageAssets.ts');
   const { loadStoredFeed, refreshStoredFeeds } = await vite.ssrLoadModule('/src/server/feedLoader.ts');
   const { initialSyncCursor, readerDelta } = await vite.ssrLoadModule('/src/server/readerSync.ts');
-  const { slapChannelFeedUrl, slapFolderIds, slapMessageUrl } = await vite.ssrLoadModule('/src/shared/slapFeed.ts');
+  const { slapChannelFeedUrl, slapFolderIds, slapMessageUrl, slapSharedUrl } = await vite.ssrLoadModule('/src/shared/slapFeed.ts');
   const { Sidebar } = await vite.ssrLoadModule('/src/components/Sidebar.tsx');
   const { MobileLibrary } = await vite.ssrLoadModule('/src/components/MobileLibrary.tsx');
   const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
@@ -208,19 +208,38 @@ try {
     assert.equal(slapCalls.list.at(-1), OWNER_EMAIL);
   }
 
-  // 3. slapChannelToParsedFeed 포맷 변환 + 서명된 이미지 URL 확인
+  // 3. slapChannelToParsedFeed 포맷 변환 + 서명된 이미지 URL + 중복 링크 제거 + slapSharedUrl 확인
   const engData = await mockSlap.readChannel(OWNER_EMAIL, 'team-1', 'ch-eng');
-  const parsedEng = slapChannelToParsedFeed(engData, env, 'https://feedex.example.test');
+  const parsedEng = slapChannelToParsedFeed({
+    ...engData,
+    messages: [
+      {
+        ...engData.messages[0],
+        body: `${engData.messages[0].body}\nhttps://example.test/release`,
+      },
+    ],
+  }, env, 'https://feedex.example.test');
   assert.equal(parsedEng.xmlUrl, slapChannelFeedUrl('team-1', 'ch-eng'));
   assert.equal(parsedEng.articles.length, 1);
   const engArticle = parsedEng.articles[0];
   assert.match(engArticle.contentHtml, /<strong>배포 완료<\/strong>/);
   assert.match(engArticle.contentHtml, /<em>완료<\/em>/);
-  assert.match(engArticle.contentHtml, /<blockquote><p>체크리스트 확인/);
+  assert.match(engArticle.contentHtml, /class="feedex-slap-thread"/);
   assert.match(engArticle.contentHtml, /<strong>Bob<\/strong>: 오늘 배포 일정 공유 부탁드립니다\./);
   assert.match(engArticle.contentHtml, /class="feedex-slap-preview"/);
   assert.match(engArticle.contentHtml, /v2\.4 Release Notes/);
   assert.match(engArticle.contentHtml, /📎 spec\.pdf/);
+  assert.equal(
+    (engArticle.contentHtml.match(/https:\/\/example\.test\/release/g) || []).length,
+    2,
+    'standalone duplicate preview URL line is stripped from message body',
+  );
+  assert.equal(slapSharedUrl(engArticle.contentHtml), 'https://example.test/release');
+  assert.equal(
+    slapSharedUrl('<p>note</p><blockquote class="feedex-slap-preview"><p><a href="https://x.com/user/status/123">tweet</a></p></blockquote>'),
+    'https://x.com/user/status/123',
+  );
+  assert.equal(slapSharedUrl('<figure><img src="https://slap.jyk.workers.dev/?team=t&open=c" /></figure><p>chat only</p>'), null);
   assert.ok(engArticle.thumbnailUrl?.startsWith('https://feedex.example.test/slap-asset/'), 'first image uses signed /slap-asset URL');
 
   // 4. serveSlapAsset 서명·미구독·활성 구독자 바이트 반환 확인
@@ -489,18 +508,18 @@ try {
     assert.match(mobileText, /Slap/, 'MobileLibrary renders Slap section');
     assert.equal((mobileHtml.match(/<span>#ops<\/span>/g) || []).length, 1, 'MobileLibrary keeps ungrouped Slap channel only in Slap section');
 
-    // ArticleDrawer SSR: Slap 메시지는 feed 모드만 노출하고 원문 문구 대신 Slap 라벨 사용
+    // ArticleDrawer SSR: 순수 Slap 메시지는 feed 모드만 노출하고 중복 h1 제목을 숨긴다.
     const slapArticle = {
       id: 'art-slap-1',
       feed_id: 'feed-slap-1',
       feed_title: 'Alpha Studio · #engineering',
       feed_favicon: null,
       feed_html_url: 'https://slap.jyk.workers.dev/?team=team-1&open=ch-eng',
-      title: '배포 완료',
+      title: '↳ 배포 완료',
       url: slapMessageUrl('team-1', 'ch-eng', 'msg-1'),
       author: 'Alice',
       summary: '배포 완료',
-      content_html: '<p><strong>배포 완료</strong></p>',
+      content_html: '<div class="feedex-slap-thread"><p><strong>Bob</strong>: 원글</p></div><p><strong>배포 완료</strong></p>',
       thumbnail_url: null,
       published_at: new Date().toISOString(),
       is_read: false,
@@ -509,7 +528,6 @@ try {
     const drawerHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: slapArticle,
       accountId: owner.user.id,
-      resources: { articles: [], total: 1 },
       onClose() {},
       onToggleRead() {},
       onToggleSaved() {},
@@ -517,14 +535,84 @@ try {
       viewMode: 'web',
       onChangeViewMode() {},
       onNavigateRelative() {},
+      onCopyLink() {},
+      onNotice() {},
       hasPrev: false,
       hasNext: false,
       isDark: true,
     }));
     assert.match(drawerHtml, /Slap에서 보기|Open in Slap/);
     assert.doesNotMatch(drawerHtml, /원문 사이트에서 보기|View on the original site/);
-    assert.doesNotMatch(drawerHtml, /title="리더|title="Reader/);
-    assert.doesNotMatch(drawerHtml, /title="웹|title="Web/);
+    assert.doesNotMatch(drawerHtml, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
+    assert.doesNotMatch(drawerHtml, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
+    assert.doesNotMatch(drawerHtml, /<h1[^>]*>/, 'duplicate leading chat title is hidden');
+    assert.match(drawerHtml, /스레드 답글|Thread reply/);
+
+    // 공유 기사 링크가 있는 Slap 메시지는 리더·웹 보기를 모두 열어 앱 안에서 원문을 읽을 수 있다.
+    const slapLinkDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
+      article: {
+        ...slapArticle,
+        id: 'art-slap-link',
+        title: '릴리스 노트 공유',
+        content_html: engArticle.contentHtml,
+      },
+      accountId: owner.user.id,
+      onClose() {},
+      onToggleRead() {},
+      onToggleSaved() {},
+      onUpdateArticleFields() {},
+      viewMode: 'feed',
+      onChangeViewMode() {},
+      onNavigateRelative() {},
+      onCopyLink() {},
+      onNotice() {},
+      hasPrev: false,
+      hasNext: false,
+      isDark: true,
+    }));
+    assert.match(slapLinkDrawer, /aria-label="(?:리더|Reader)"/);
+    assert.match(slapLinkDrawer, /aria-label="(?:웹|Web)"/);
+    assert.match(slapLinkDrawer, /리더로 보기|Open in Reader/);
+    assert.match(slapLinkDrawer, /웹으로 보기|Web view/);
+    assert.match(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
+    assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);
+
+    // X 글이 공유된 Slap 메시지는 앱 내 X 원문 보기(웹 모드)를 노출하고 리더 버튼은 숨긴다.
+    const slapXDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
+      article: {
+        ...slapArticle,
+        id: 'art-slap-x',
+        title: 'One last anti-FUD post…',
+        content_html: '<p>One last anti-FUD post before I go dark again</p><blockquote class="feedex-slap-preview"><p><a href="https://x.com/dario_nakamoto/status/2128830798987993449">Dario on X</a></p></blockquote>',
+      },
+      accountId: owner.user.id,
+      onClose() {},
+      onToggleRead() {},
+      onToggleSaved() {},
+      onUpdateArticleFields() {},
+      viewMode: 'feed',
+      onChangeViewMode() {},
+      onNavigateRelative() {},
+      onCopyLink() {},
+      onNotice() {},
+      hasPrev: false,
+      hasNext: false,
+      isDark: true,
+    }));
+    assert.doesNotMatch(slapXDrawer, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
+    assert.match(slapXDrawer, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
+    assert.match(slapXDrawer, /앱에서 X 원문 보기|View X post in app/);
+
+    // 외부 링크가 없는 순수 Slap 메시지에 reader-view 요청 시 422 반환
+    const noLinkDesign = await db.prepare(
+      `SELECT a.id FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE f.xml_url = ? LIMIT 1`
+    ).bind(slapChannelFeedUrl('team-1', 'ch-design')).first();
+    const readerDenied = await app.request(`/api/articles/${noLinkDesign.id}/reader-view`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+      body: '{}',
+    }, env);
+    assert.equal(readerDenied.status, 422);
   }
 
   console.log(

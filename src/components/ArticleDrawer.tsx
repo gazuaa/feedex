@@ -49,7 +49,7 @@ import { htmlToText, openInDeepL } from '../client/deeplWeb';
 import { TextSizeControl } from './ReadingSettings';
 import { useOutsideDismiss } from '../client/outsideDismiss';
 import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebPage';
-import { isSlapMessageUrl } from '../shared/slapFeed';
+import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
 import { isXStatusUrl } from '../shared/xFeed';
 import { xThreadPreview } from '../client/xThreadPreview';
 import { retryChallenged } from '../client/publicWebCopy';
@@ -114,18 +114,37 @@ function loadWebZoom(account: string, feed: string): number {
   }
 }
 
+/** Slap 채팅 메시지 첫 줄이 본문에 그대로 이어질 때는 큰 기사 제목을 중복으로 그리지 않는다. */
+function slapFeedHasDuplicateTitle(article: ArticleItem, html: string): boolean {
+  const raw = article.title.replace(/^↳\s*/, '').replace(/…$/, '').trim();
+  if (!raw || raw.length < 4) return false;
+  const withoutThread = html
+    .replace(/<div\b[^>]*class="[^"]*\bfeedex-slap-thread\b[^"]*"[^>]*>[\s\S]*?<\/div>/i, '')
+    .replace(/^\s*<blockquote>[\s\S]*?<\/blockquote>/i, '');
+  const plain = withoutThread
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Boolean(plain) && plain.startsWith(raw);
+}
+
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
-function ArticleBody({ html, base, title, className, style, onOpenXPost, xThread = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; xThread?: boolean }) {
+function ArticleBody({ html, base, title, className, style, onOpenXPost, xThread = false, slapFeed = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; xThread?: boolean; slapFeed?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ref.current) return;
     // 저장된 예전 본문도 검사한 노드만 붙인다. 외부 HTML 문자열을 화면에서 다시 해석하지 않는다.
-    const content = sanitizeReaderMarkup(html, base, xThread);
+    const content = sanitizeReaderMarkup(html, base, xThread, slapFeed);
     ref.current.replaceChildren(...(content ? [content] : []));
     if (title) dropArticleChrome(ref.current, [titleKey(title)]);
     wrapArticleTables(ref.current, articleTableLabel());
     return bindArticleImages(ref.current, base);
-  }, [html, base, title, xThread]);
+  }, [html, base, title, xThread, slapFeed]);
   return <div ref={ref} style={style} className={className} onClick={(event) => {
     const link = (event.target as Element).closest('a[href]') as HTMLAnchorElement | null;
     if (onOpenXPost && link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -296,8 +315,17 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const [frame, setFrame] = useState<{ articleId: string; embeddable: boolean; url: string; reason?: string; layoutWidth?: number } | null>(null);
   const [readerRetry, setReaderRetry] = useState(0);
   const slapPost = Boolean(article && isSlapMessageUrl(article.url));
-  const mode = slapPost ? 'feed' : viewMode;
-  const xPost = Boolean(article && isXStatusUrl(article.url));
+  const slapSourceUrl = slapPost ? slapSharedUrl(article?.content_html) : null;
+  const effectiveUrl = slapSourceUrl || article?.url || '';
+  const xPost = Boolean(effectiveUrl && isXStatusUrl(effectiveUrl));
+  // Slap 메시지는 공유 링크가 없을 때 피드 보기만 쓰고, X 글 링크가 있으면 피드·웹(X 사본), 일반 링크면 피드·리더·웹을 모두 쓴다.
+  const mode: ViewMode = slapPost
+    ? !slapSourceUrl
+      ? 'feed'
+      : xPost && viewMode === 'reader'
+        ? 'web'
+        : viewMode
+    : viewMode;
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -344,7 +372,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   // 웹 보기에서 번역을 보여 주는 동안은 사이트 대신 글을 그린다.
   const siteShown = mode === 'web' && !showTranslation;
   const isMobile = useMobileViewport();
-  const fitCoinDesk = Boolean(isMobile && article && publicCoinDeskArticle(article.url));
+  const fitCoinDesk = Boolean(isMobile && effectiveUrl && publicCoinDeskArticle(effectiveUrl));
   const [fontScale] = useTextSize();
   const [webZoom, setWebZoom] = useState(() => loadWebZoom(accountId, article?.feed_id || ''));
   const [framePaneWidth, setFramePaneWidth] = useState(0);
@@ -364,7 +392,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     const peeked = resources.peekCachedWeb?.(article);
     return peeked ? { articleId: article.id, ...peeked } : null;
   });
-  const mobileCopyUrl = isMobile && !webCopy?.textOnly ? article?.url : undefined;
+  const mobileCopyUrl = isMobile && !webCopy?.textOnly && effectiveUrl ? effectiveUrl : undefined;
   const copyHtml = useMemo(() => webCopy?.html ? framedCopy(webCopy.html, mobileCopyUrl) : undefined, [webCopy?.html, mobileCopyUrl]);
   // X 글은 미러에서 사본을 받는 몇 초 동안, 피드로 받은 글을 사본과 같은 모양으로 같은 프레임에 먼저 그린다.
   // 사본을 받지 못하면 그 자리에 남기고 댓글 칸에만 알린다. 미러 대신 받은 x.com 화면 사본은 글도 댓글도
@@ -376,13 +404,13 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const copyReady = Boolean(copyFor?.html) && (!xPost || Boolean(copyFor?.thread));
   const xWaiting = mode === 'web' && xPost && !copyReady && !(frame?.articleId === article?.id && frame?.embeddable);
   const xFailed = Boolean(copyFor) && !copyReady && !copyFor?.retrying;
-  const xPreview = useMemo(() => xWaiting && article ? framedCopy(xThreadPreview(article, xFailed)) : undefined, [xWaiting, xFailed, article?.id, article?.title, article?.content_html, article?.feed_title, article?.feed_favicon]);
+  const xPreview = useMemo(() => xWaiting && !slapPost && article ? framedCopy(xThreadPreview(article, xFailed)) : undefined, [xWaiting, slapPost, xFailed, article?.id, article?.title, article?.content_html, article?.feed_title, article?.feed_favicon]);
   // 완성된 사본이 도착해도 미리보기 프레임은 지우거나 새로 만들지 않고 그대로 위에 둔다. 그 아래에서 완성본을
   // 다 그리면 미리보기를 걷어 낸다. 미리보기를 다시 그리면 같은 글을 한 번 더 불러오며 화면이 비어 깜빡인다.
   const [holdingPreview, setHoldingPreview] = useState<{ articleId: string; html: string } | null>(null);
   useEffect(() => {
-    if (xWaiting && xPreview && article) setHoldingPreview({ articleId: article.id, html: xPreview });
-  }, [xWaiting, xPreview, article?.id]);
+    if (xWaiting && !slapPost && xPreview && article) setHoldingPreview({ articleId: article.id, html: xPreview });
+  }, [xWaiting, slapPost, xPreview, article?.id]);
   // 다른 글로 바뀌면 그릴 때 글 ID로 걸러진다. 여기서 지우면 처음 열 때 방금 잡아 둔 미리보기까지 지워진다.
   useEffect(() => {
     // 완성본이 끝내 다 불러와지지 않아도(멈춘 이미지 등) 미리보기에 오래 머물지 않는다.
@@ -452,14 +480,14 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   useStatusBarTap(bodyRef, isMobile && Boolean(article));
   // 맥 앱에서는 웹 보기 자리에 앱이 원문 화면을 겹쳐 띄운다. 사이트를 직접 연 화면이라 로그인이 유지되고
   // 프레임을 막는 사이트도 그대로 보인다. X 글은 공개 미러 사본으로 보여 준다.
-  const nativeWeb = siteShown && Boolean(article) && !xPost && inNativeApp();
-  const mobileOriginal = isMobile && !inNativeApp() && article ? mobileOriginalArticle(article.url) : null;
+  const nativeWeb = siteShown && Boolean(effectiveUrl) && !xPost && inNativeApp();
+  const mobileOriginal = isMobile && !inNativeApp() && effectiveUrl ? mobileOriginalArticle(effectiveUrl) : null;
   const separateOriginal = Boolean(mobileOriginal && opensOriginalSeparately());
-  const mobileTableSite = Boolean(isMobile && article && prefersMobileTableCopy(article.url));
+  const mobileTableSite = Boolean(isMobile && effectiveUrl && prefersMobileTableCopy(effectiveUrl));
   const originalFrameFit = fitOriginalTable && mobileTableSite && framePaneWidth ? Math.min(1, framePaneWidth / ORIGINAL_TABLE_WIDTH) : fixedLayoutFit(frame?.layoutWidth, framePaneWidth);
   const originalFrameStyle = frameScaleStyle(webZoom * originalFrameFit);
   const nativeSlotRef = useRef<HTMLDivElement>(null);
-  useNativeArticle(nativeSlotRef, nativeWeb && article ? article.url : null, webZoom);
+  useNativeArticle(nativeSlotRef, nativeWeb && effectiveUrl ? effectiveUrl : null, webZoom);
   // 프레임 안 사이트 자체의 스크롤은 따라갈 수 없으므로, 불러온 뒤 몇 초만 막대를 보여 주고 접어 둔다.
   // 그 뒤에는 요청할 때만 꺼냈다가 몇 초 동안 움직임이 없으면 다시 접는다.
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null);
@@ -493,7 +521,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     return () => window.removeEventListener('keydown', escape, true);
   }, [mobileMenu, isMobile]);
   // 웹 보기에 지금 사본과 사이트 프레임 중 무엇이 보이는지. 상단 막대와 본문이 같은 값을 쓴다.
-  const webCopyShown = xWaiting || (copyReady && frame?.articleId === article?.id && !frame?.embeddable);
+  const webCopyShown = (xWaiting && !slapPost) || (copyReady && frame?.articleId === article?.id && !frame?.embeddable);
   const webFrameShown = !webCopyShown && frame?.articleId === article?.id && frame?.embeddable === true;
   // 사본이나 프레임을 정하기 전이거나 사본을 받는 중.
   const webPreviewShown = !webCopyShown && (!frame || frame.articleId !== article?.id || (!frame.embeddable && webCopy?.articleId !== article?.id));
@@ -507,11 +535,11 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   }, [webFrameShown, article?.id, loadedFrame, frameReloads]);
   const frameLoading = webFrameShown && loadedFrame !== article?.id && slowFrame !== article?.id;
   const webStatus = webCopyShown
-    ? (() => { const [notice, short] = webCopyNotice(xWaiting, xFailed, copyFor); return { notice, short, xUrl: xWaiting ? article?.url : webCopy?.thread ? frame?.url : undefined }; })()
+    ? (() => { const [notice, short] = webCopyNotice(xWaiting, xFailed, copyFor); return { notice, short, xUrl: xWaiting ? effectiveUrl : webCopy?.thread ? frame?.url : undefined }; })()
     : webFrameShown
       ? { notice: frame.url, short: siteHost(frame.url), xUrl: undefined }
       : webPreviewShown
-        ? { notice: t('웹 페이지를 다 불러오면 보여 드려요.', 'It will show once the web page has loaded.'), short: t('불러오는 중', 'Loading'), xUrl: undefined }
+        ? { notice: xWaiting && slapPost ? t('X 원문과 댓글을 불러오는 중이에요.', 'Loading X post and replies.') : t('웹 페이지를 다 불러오면 보여 드려요.', 'It will show once the web page has loaded.'), short: t('불러오는 중', 'Loading'), xUrl: undefined }
         : null;
   const hasArticle = Boolean(article);
   // 막대는 본문 위에 떠 있어서 나타나고 사라져도 본문은 움직이지 않는다. 그 대신 본문은 막대 높이만큼 비워 두고 시작한다.
@@ -592,14 +620,14 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     let xRetry: ReturnType<typeof setTimeout> | undefined;
     const preferTableCopy = mobileTableSite;
     // X는 다른 사이트의 프레임을 늘 거부하므로 묻지 않고 바로 사본을 받는다.
-    const known = publicDeviceArticle(article.url) ? undefined : isXStatusUrl(article.url) ? { embeddable: false, url: article.url, reason: 'framing' } : resources?.knownFrame(article.url);
+    const known = publicDeviceArticle(effectiveUrl) ? undefined : isXStatusUrl(effectiveUrl) ? { embeddable: false, url: effectiveUrl, reason: 'framing' } : resources?.knownFrame(effectiveUrl);
     setFrame(known && !preferTableCopy ? { articleId: article.id, ...known } : null);
     const load = async () => {
       const cached = await resources?.cachedWeb(article);
       if (!active()) return;
       if (cached) { setFrame({ articleId: article.id, embeddable: false, url: cached.url }); setWebCopy({ articleId: article.id, ...cached }); return; }
       const loadCopy = () => resources ? resources.web(article) : apiRequest<WebResult>(`/api/articles/${article.id}/web-copy`);
-      if (isXStatusUrl(article.url)) {
+      if (isXStatusUrl(effectiveUrl)) {
         const loadThread = async (attempt: number) => {
           if (!active()) return;
           const copy = await loadCopy().catch(() => null);
@@ -621,8 +649,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
         setWebCopy({ articleId: article.id, ...tableCopy });
         return;
       }
-      if (resources && publicDeviceArticle(article.url)) {
-        setFrame({ articleId: article.id, embeddable: false, url: article.url, reason: 'framing' });
+      if (resources && publicDeviceArticle(effectiveUrl)) {
+        setFrame({ articleId: article.id, embeddable: false, url: effectiveUrl, reason: 'framing' });
         // 원문 사이트가 리더 서비스를 잠시 막았으면, 이 글을 보고 있는 동안 자동으로 다시 받는다.
         const attempt = retryChallenged(() => resources.web(article), (error) => { if (active()) setWebCopy({ articleId: article.id, html: null, error: error.message, retrying: true }); });
         retry = attempt;
@@ -635,10 +663,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       if (!result) {
         try {
           result = await apiRequest<{ embeddable: boolean; url: string; reason?: string; layoutWidth?: number }>(`/api/articles/${article.id}/embeddable`);
-          resources?.rememberFrame(article.url, result);
+          resources?.rememberFrame(effectiveUrl, result);
         } catch {
           // 판단하지 못했으면 사본부터 받아 본다. 사본도 안 되면 "원본 다시 표시"로 프레임을 띄울 수 있다.
-          result = { embeddable: false, url: article.url.replace(/^http:/, 'https:') };
+          result = { embeddable: false, url: effectiveUrl.replace(/^http:/, 'https:') };
         }
       }
       if (!active()) return;
@@ -747,7 +775,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
 
   const showWebCopy = () => {
     if (xPost) { void refreshArticle(); return; }
-    setFrame({ articleId: article.id, embeddable: false, url: article.url }); setWebCopy(null);
+    setFrame({ articleId: article.id, embeddable: false, url: effectiveUrl }); setWebCopy(null);
     void (resources ? resources.web(article) : apiRequest<WebResult>(`/api/articles/${article.id}/web-copy`))
       .then((copy) => setWebCopy({ articleId: article.id, ...copy }))
       .catch((error) => setWebCopy({ articleId: article.id, html: null, error: error instanceof Error ? error.message : undefined }));
@@ -878,6 +906,16 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     showingReader && article.full_content_html
       ? article.full_content_html
       : article.content_html || `<p>${article.summary || article.title}</p>`;
+  const slapReply = slapPost && article.title.startsWith('↳ ');
+  const slapFeedActive = slapPost && mode === 'feed' && !showingXTranslation;
+  const hideSlapTitle = slapFeedActive && !showTranslation && slapFeedHasDuplicateTitle(article, activeHtml);
+  const allowedViewModes = slapPost
+    ? !slapSourceUrl
+      ? VIEW_MODES.filter((item) => item.id === 'feed')
+      : xPost
+        ? VIEW_MODES.filter((item) => item.id !== 'reader')
+        : VIEW_MODES
+    : VIEW_MODES;
 
 
   const copySharedArticle = () => {
@@ -913,7 +951,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       >
         <div ref={topRef} className="feedex-mobile-reader-top lg:hidden" data-scroll-hidden={barsHidden || undefined} inert={barsHidden || undefined} aria-hidden={barsHidden || undefined} onPointerDown={keepPeeking}>
           <button className="feedex-mobile-icon" onClick={onClose} aria-label={t('목록으로 돌아가기', 'Back to list')}><ChevronDown size={22} /></button>
-          <div role="radiogroup" aria-label={t('본문 보기 방식', 'Article view')} className="feedex-mobile-body-modes">{VIEW_MODES.map(({ id, label, Icon }) => <button key={id} role="radio" aria-label={label} aria-checked={mode === id} onClick={() => chooseViewMode(id)}>{id === 'reader' && scrapingReader ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}<span>{label}</span></button>)}{onOpenDirectly && <button type="button" aria-haspopup="dialog" aria-label={DIRECT_OPTION.title} title={opensDirectly ? DIRECT_OPTION.onTitle : DIRECT_OPTION.title} data-direct-on={opensDirectly || undefined} onClick={onOpenDirectly}><DIRECT_OPTION.Icon size={16} /><span>{DIRECT_OPTION.label}</span></button>}</div>
+          <div role="radiogroup" aria-label={t('본문 보기 방식', 'Article view')} className="feedex-mobile-body-modes">{allowedViewModes.map(({ id, label, Icon }) => <button key={id} role="radio" aria-label={label} aria-checked={mode === id} onClick={() => chooseViewMode(id)}>{id === 'reader' && scrapingReader ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}<span>{label}</span></button>)}{onOpenDirectly && (!slapPost || slapSourceUrl) && <button type="button" aria-haspopup="dialog" aria-label={DIRECT_OPTION.title} title={opensDirectly ? DIRECT_OPTION.onTitle : DIRECT_OPTION.title} data-direct-on={opensDirectly || undefined} onClick={onOpenDirectly}><DIRECT_OPTION.Icon size={16} /><span>{DIRECT_OPTION.label}</span></button>}</div>
           <button className="feedex-mobile-icon" aria-label={t('본문 도구', 'Article tools')} aria-expanded={mobileMenu === 'tools'} onClick={() => setMobileMenu('tools')}><MoreHorizontal size={20} /></button>
         </div>
         {/* 상단 동작 막대 */}
@@ -1144,7 +1182,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
             }`}
           >
-            {[...(slapPost ? VIEW_MODES.filter((item) => item.id === 'feed') : VIEW_MODES), ...(onOpenDirectly ? [{ id: 'direct', ...DIRECT_OPTION } as const] : [])].map(({ id, label, title, Icon }) => {
+            {[...allowedViewModes, ...(onOpenDirectly && (!slapPost || slapSourceUrl) ? [{ id: 'direct', ...DIRECT_OPTION } as const] : [])].map(({ id, label, title, Icon }) => {
               // 선택 표시는 지금 보이는 보기를 따른다. 원문 바로 열기는 목록에서 누를 때의 동작이라 선택으로 보이지 않게 하고, 켜져 있는지는 설명으로만 알린다.
               const selected = id !== 'direct' && mode === id;
               const directOn = id === 'direct' && opensDirectly;
@@ -1187,8 +1225,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             {/* 사이트가 밀리는 판 안에 보일 때는 요약·번역 안내 칸도 판 안(사이트 바로 위)에 둔다. 여기는 판을 쓰지 않는 경우다. */}
             {!webTopInPager && webTop}
             {nativeWeb ? (<>
-              <WebStatusBar key={article.id} url={article.url} isDark={isDark} hidden={false} canLogin={false} notice={article.url} shortNotice={siteHost(article.url)}>
-                <button type="button" onClick={() => nativeBridge()?.postMessage({ type: 'openExternal', url: article.url })} className="inline-flex items-center gap-1 hover:underline">
+              <WebStatusBar key={article.id} url={effectiveUrl} isDark={isDark} hidden={false} canLogin={false} notice={effectiveUrl} shortNotice={siteHost(effectiveUrl)}>
+                <button type="button" onClick={() => nativeBridge()?.postMessage({ type: 'openExternal', url: effectiveUrl })} className="inline-flex items-center gap-1 hover:underline">
                   <WebLabel short={t('브라우저', 'Browser')} long={t('브라우저에서 열기', 'Open in browser')} /><ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </button>
               </WebStatusBar>
@@ -1205,7 +1243,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             ) : (<>
             <WebStatusBar
               key={article.id}
-              url={article.url}
+              url={effectiveUrl}
               isDark={isDark}
               hidden={barsHidden}
               canLogin={!xPost}
@@ -1335,7 +1373,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 {webCopy?.articleId === article.id && webCopy.retrying && <p className={`-mt-2 text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{t('사이트가 잠깐 막은 것일 수 있어요. 이 글을 보고 계시는 동안 잠시 뒤 자동으로 다시 받아 볼게요.', 'The site may be blocking requests briefly. While you’re on this article, it will try again automatically.')}</p>}
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button type="button" className="feedex-cache-clear" onClick={showWebCopy}>{t('웹 사본 다시 시도', 'Retry web copy')}</button>
-                  <button type="button" className="feedex-cache-clear" onClick={() => setFrame({ articleId: article.id, embeddable: true, url: article.url })}>{t('원본 다시 표시', 'Show the original again')}</button>
+                  <button type="button" className="feedex-cache-clear" onClick={() => setFrame({ articleId: article.id, embeddable: true, url: effectiveUrl })}>{t('원본 다시 표시', 'Show the original again')}</button>
                   <a
                     href={frame.url}
                     target="_blank"
@@ -1406,14 +1444,20 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               )}
             </div>
 
-            {/* X 대화 번역은 본문 맨 위에 작성자와 원글을 그대로 보여 주므로 큰 제목으로 한 번 더 쓰지 않는다. */}
-            {!showingXTranslation && <h1
+            {/* X 대화 번역과 본문이 첫 줄과 겹치는 Slap 채팅은 큰 제목을 한 번 더 쓰지 않는다. */}
+            {!showingXTranslation && !hideSlapTitle && <h1
               className={`text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight ${
                 isDark ? 'text-white' : 'text-slate-900'
               }`}
             >
               {showTranslation ? translation!.title : article.title}
             </h1>}
+            {hideSlapTitle && slapReply && (
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                <span>↳</span>
+                <span>{t('스레드 답글', 'Thread reply')}</span>
+              </div>
+            )}
           </div>
 
           {/* 번역해서 보여 주는 중이라는 작은 표시. 누르면 원문으로 돌아간다. */}
@@ -1472,15 +1516,15 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <a
-                    href={article.url}
+                    href={effectiveUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition"
                   >
-                    <span>{t('원문 사이트에서 읽기', 'Read on the original site')}</span>
+                    <span>{slapPost && !slapSourceUrl ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 읽기', 'Read on the original site')}</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
-                  {(mode !== 'reader' || readerFailed) && (
+                  {(!slapPost || (slapSourceUrl && !xPost)) && (mode !== 'reader' || readerFailed) && (
                     <button
                       type="button"
                       onClick={() => chooseViewMode('reader')}
@@ -1496,12 +1540,13 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           ) : (
             <ArticleBody
               html={showTranslation ? translation!.html : activeHtml}
-              onOpenXPost={xPost ? onOpenXPost : undefined}
+              onOpenXPost={xPost || slapPost ? onOpenXPost : undefined}
               xThread={showingXTranslation}
+              slapFeed={slapFeedActive && !showTranslation}
               base={article.url}
               title={showingXTranslation ? undefined : showTranslation ? translation!.title : showingReader ? article.title : undefined}
               style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
-              className={`feedex-article-content ${showingXTranslation ? 'feedex-x-translation ' : ''}${
+              className={`feedex-article-content ${showingXTranslation ? 'feedex-x-translation ' : ''}${slapFeedActive && !showTranslation ? 'feedex-slap-feed ' : ''}${
                 isDark ? 'text-slate-200' : 'text-slate-800'
               }`}
             />
@@ -1517,15 +1562,69 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               {t('원문 출처', 'Source')}: <span className="font-medium">{article.feed_title}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {slapPost && mode === 'feed' && slapSourceUrl && (
+                <>
+                  {xPost ? (
+                    <button
+                      type="button"
+                      onClick={() => chooseViewMode('web')}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>{t('앱에서 X 원문 보기', 'View X post in app')}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => chooseViewMode('reader')}
+                        className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>{t('리더로 보기', 'Open in Reader')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => chooseViewMode('web')}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>{t('웹으로 보기', 'Web view')}</span>
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
               <a
-                href={article.url}
+                href={effectiveUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                className={
+                  slapPost && mode === 'feed' && slapSourceUrl
+                    ? `px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                        isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`
+                    : 'px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition'
+                }
               >
-                <span>{slapPost ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 보기', 'View on the original site')}</span>
+                <span>{slapPost && !slapSourceUrl ? t('Slap에서 보기', 'Open in Slap') : t('원문 사이트에서 보기', 'View on the original site')}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
+              {slapPost && slapSourceUrl && (
+                <a
+                  href={article.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{t('Slap에서 보기', 'Open in Slap')}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -1583,6 +1682,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             <button disabled={refreshing} onClick={() => { closeMobileMenu(); void refreshArticle(); }}><RotateCw size={18} className={refreshing ? 'animate-spin' : undefined} />{t('기사 새로고침', 'Refresh article')}</button>
             <p className="feedex-mobile-menu-label">{siteShown ? t('사이트 확대·축소', 'Site zoom') : t('글자 크기', 'Text size')}</p>
             {sizeControl('feedex-mobile-zoom')}
+            {slapPost && slapSourceUrl && <a href={slapSourceUrl} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{t('원문 사이트 열기', 'Open original site')}</a>}
             <a href={article.url} target="_blank" rel="noopener noreferrer" onClick={closeMobileMenu}><ExternalLink size={18} />{slapPost ? t('Slap에서 열기', 'Open in Slap') : t('원문 사이트 열기', 'Open original site')}</a>
           </div> : mobileMenu === 'share' ? <ArticleShareMenu article={article} isDark={isDark} isMobile popover onClose={closeMobileMenu} onCopyLink={copySharedArticle} onNotice={onNotice} /> : <div className="feedex-mobile-reader-menu feedex-mobile-assist-menu" aria-label={t('번역 및 AI 요약', 'Translation and AI summary')}>
             <button aria-pressed={showTranslation} onClick={() => { closeMobileMenu(); toggleTranslation(); }}>{translating ? <Loader2 size={18} className="animate-spin" /> : <Languages size={18} />}{translateAction}</button>

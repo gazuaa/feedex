@@ -103,6 +103,40 @@ export function isSlapMessageUrl(url?: string | null): boolean {
   }
 }
 
+/** Slap 메시지 본문 HTML에 공유된 외부 링크(미리보기 카드 링크 우선, 없으면 본문 첫 외부 링크)를 꺼낸다. */
+export function slapSharedUrl(contentHtml?: string | null): string | null {
+  if (!contentHtml) return null;
+  const decode = (raw: string) => raw.replace(/&amp;/gi, '&').replace(/&#38;/g, '&').trim();
+  const valid = (raw: string): string | null => {
+    try {
+      const parsed = new URL(decode(raw));
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      if (parsed.username || parsed.password) return null;
+      if (parsed.origin === SLAP_ORIGIN) return null;
+      if (parsed.pathname.startsWith('/slap-asset/')) return null;
+      return parsed.href;
+    } catch {
+      return null;
+    }
+  };
+  const firstExternalHref = (slice: string): string | null => {
+    const regex = /\bhref="(https?:\/\/[^"]+)"/gi;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(slice)) !== null) {
+      const url = valid(match[1]);
+      if (url) return url;
+    }
+    return null;
+  };
+  // 중첩 div 구조와 기존 blockquote 모두 지원하도록 미리보기 블록 시작 위치부터 먼저 찾는다.
+  const previewStart = /<(?:div|blockquote)\b[^>]*class="[^"]*\bfeedex-slap-preview\b[^"]*"[^>]*>/i.exec(contentHtml);
+  if (previewStart) {
+    const fromPreview = firstExternalHref(contentHtml.slice(previewStart.index));
+    if (fromPreview) return fromPreview;
+  }
+  return firstExternalHref(contentHtml);
+}
+
 /** 안의 피드가 모두 Slap 채널인 폴더 ID 집합. 사이드바와 보관함에서 일반 폴더와 분리해 보여 준다. */
 export function slapFolderIds(
   folders: readonly Pick<FolderItem, 'id'>[],

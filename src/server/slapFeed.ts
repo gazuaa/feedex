@@ -203,6 +203,22 @@ function messageSummary(msg: SlapMessageInfo): string | null {
   return combined.length > 260 ? `${combined.slice(0, 259)}…` : combined;
 }
 
+function stripDuplicatePreviewUrls(body: string, previewUrls: ReadonlySet<string>): string {
+  if (!body || previewUrls.size === 0) return body;
+  return body
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      const match = /^<?(https?:\/\/[^>\s|]+)(?:\|([^>]*))?>?$/i.exec(trimmed);
+      if (!match) return true;
+      const label = match[2]?.trim();
+      if (label && label !== match[1]) return true;
+      const normalized = safeHttpUrl(match[1]);
+      return !(normalized && previewUrls.has(normalized));
+    })
+    .join('\n');
+}
+
 /** Slap 채널 응답을 FeedEx `ParsedFeed`로 변환한다. */
 export function slapChannelToParsedFeed(
   data: SlapChannelFeedData,
@@ -226,10 +242,15 @@ export function slapChannelToParsedFeed(
         : msg.parentBody === ''
           ? escapeHtml(t('삭제된 메시지', 'Deleted message'))
           : escapeHtml(t('원본 스레드 메시지', 'Original thread message'));
-      parts.push(`<blockquote><p>${parentWho}${parentSummary}</p></blockquote>`);
+      parts.push(`<div class="feedex-slap-thread"><p>${parentWho}${parentSummary}</p></div>`);
     }
 
-    const bodyHtml = slapRichTextToHtml(msg.body);
+    const previewUrls = new Set(
+      msg.previews
+        .map((preview) => safeHttpUrl(preview.url))
+        .filter((href): href is string => Boolean(href)),
+    );
+    const bodyHtml = slapRichTextToHtml(stripDuplicatePreviewUrls(msg.body, previewUrls));
     if (bodyHtml) parts.push(bodyHtml);
 
     let firstImageThumb: string | null = null;
@@ -255,7 +276,7 @@ export function slapChannelToParsedFeed(
     }
 
     if (otherFiles.length > 0) {
-      parts.push(`<ul>${otherFiles.map((file) => `<li>📎 ${escapeHtml(file.name)}</li>`).join('')}</ul>`);
+      parts.push(`<ul class="feedex-slap-files">${otherFiles.map((file) => `<li>📎 ${escapeHtml(file.name)}</li>`).join('')}</ul>`);
     }
 
     let firstPreviewThumb: string | null = null;
@@ -264,15 +285,15 @@ export function slapChannelToParsedFeed(
       if (!href) continue;
       const previewImg = preview.image && /^https:\/\//i.test(preview.image) ? safeHttpUrl(preview.image) : null;
       if (previewImg && !firstPreviewThumb) firstPreviewThumb = previewImg;
-      const site = preview.site ? `<small>${escapeHtml(preview.site)}</small><br>` : '';
-      const heading = preview.title ? `<strong>${escapeHtml(preview.title)}</strong>` : escapeHtml(href);
-      const desc = preview.description ? `<br><span>${escapeHtml(preview.description)}</span>` : '';
-      const imgTag = previewImg ? `<p><img src="${escapeHtml(previewImg)}" alt="" loading="lazy" /></p>` : '';
-      parts.push(`<blockquote class="feedex-slap-preview">${imgTag}<p>${site}<a href="${escapeHtml(href)}">${heading}</a>${desc}</p></blockquote>`);
+      const site = preview.site ? `<div class="feedex-slap-preview-site">${escapeHtml(preview.site)}</div>` : '';
+      const heading = preview.title ? escapeHtml(preview.title) : escapeHtml(href);
+      const desc = preview.description ? `<p class="feedex-slap-preview-desc">${escapeHtml(preview.description)}</p>` : '';
+      const imgTag = previewImg ? `<div class="feedex-slap-preview-media"><img src="${escapeHtml(previewImg)}" alt="" loading="lazy" /></div>` : '';
+      parts.push(`<div class="feedex-slap-preview">${imgTag}<div class="feedex-slap-preview-body">${site}<a class="feedex-slap-preview-title" href="${escapeHtml(href)}">${heading}</a>${desc}</div></div>`);
     }
 
     if (msg.replies > 0 && !msg.threadTs) {
-      parts.push(`<p><small>${escapeHtml(t(`스레드 답글 ${msg.replies}개`, `${msg.replies} thread replies`))}</small></p>`);
+      parts.push(`<p class="feedex-slap-replies"><small>${escapeHtml(t(`스레드 답글 ${msg.replies}개`, `${msg.replies} thread replies`))}</small></p>`);
     }
 
     const rawHtml = parts.join('\n') || `<p>${escapeHtml(messageTitle(msg))}</p>`;

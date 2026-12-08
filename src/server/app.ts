@@ -26,7 +26,7 @@ import { mirrorStatuses, staleXAccounts } from './xMirrorHealth';
 import { inheritXView, saveXView } from './xViews';
 import { fetchXThread, refreshXCardImages, verifiedXThread, xStatusUrl, xThreadSummaryPosts, xThreadTranslationBody, xThreadWithProof } from './xThread';
 import { isXProfileFeed, xProfile, xStatusId } from '../shared/xFeed';
-import { isSlapChannelFeed, isSlapMessageUrl } from '../shared/slapFeed';
+import { isSlapChannelFeed, isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
 import { SlapFeedError, fetchSlapChannelFeed } from './slapFeed';
 import { importOpmlFeed, OpmlSourceError } from './opmlImporter';
 import { requestLang, runWithLang } from './requestLang';
@@ -1452,16 +1452,21 @@ app.post('/api/articles/:id/thumbnail', async (c) => {
   return c.json({ thumbnailUrl: found ?? null, retryable: found === undefined });
 });
 
+/** Slap 채널 메시지는 본문에 공유된 외부 링크가 있으면 그 주소를 원문 대상으로 쓴다. */
+function articleTargetUrl(article: { url: string; content_html?: string | null }): string {
+  return isSlapMessageUrl(article.url) ? (slapSharedUrl(article.content_html) ?? article.url) : article.url;
+}
+
 // 웹 보기: 원문 페이지를 리더 영역 안 프레임에 넣어도 되는가?
 app.get('/api/articles/:id/embeddable', async (c) => {
   c.header('Cache-Control', 'private, no-store');
   // 프레임 검사 결과에도 원문 주소가 들어가므로 구독한 계정만 확인할 수 있다.
-  const article = await c.env.DB.prepare(`SELECT a.url FROM articles a WHERE a.id = ?
+  const article = await c.env.DB.prepare(`SELECT a.url, a.content_html FROM articles a WHERE a.id = ?
     AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.feed_id = a.feed_id AND s.user_id = ?)`)
     .bind(c.req.param('id'), c.get('user').id)
-    .first<{ url: string }>();
+    .first<{ url: string; content_html: string | null }>();
   if (!article) return c.json({ error: t('아티클을 찾을 수 없습니다.', "Article not found.") }, 404);
-  return c.json(await checkEmbeddable(article.url, new URL(c.req.url).origin));
+  return c.json(await checkEmbeddable(articleTargetUrl(article), new URL(c.req.url).origin));
 });
 
 /** 앱 안에서 연 다른 X 글의 RSS 본문. 받아 둔 그 계정 피드에서만 찾는다(미러에 묻지 않는다). */
@@ -1492,10 +1497,10 @@ app.get('/api/articles/:id/x-post', async (c) => {
   if (!xStatusUrl(url)) return c.json({ error: t('X 글 주소를 확인해 주세요.', "Check the X post URL.") }, 400);
   const source = await c.env.DB.prepare('SELECT a.url, a.content_html FROM articles a WHERE a.id=? AND EXISTS(SELECT 1 FROM subscriptions s WHERE s.feed_id=a.feed_id AND s.user_id=?)')
     .bind(c.req.param('id'), c.get('user').id).first<{ url: string; content_html: string | null }>();
-  if (!source || !xStatusUrl(source.url)) return c.json({ error: t('X 글을 찾을 수 없습니다.', "X post not found.") }, 404);
+  if (!source || (!xStatusUrl(source.url) && !isSlapMessageUrl(source.url))) return c.json({ error: t('X 글을 찾을 수 없습니다.', "X post not found.") }, 404);
   c.header('Cache-Control', 'no-store');
   // 보던 글이 아닌 글이면 그 글의 RSS 본문을 찾는다. 미러 글 페이지가 빠뜨리는 인용 글 본문·그림을 채우는 데 쓴다.
-  const same = xStatusId(source.url) === xStatusId(url);
+  const same = xStatusUrl(source.url) && xStatusId(source.url) === xStatusId(url);
   const feedHtml = same ? source.content_html : await storedXPostFeedHtml(c.env.DB, url);
   try { return c.json(xThreadWithProof(c.env, await fetchXThread(url, feedHtml, c.env.DB, undefined, same || feedHtml ? undefined : mirrorXPostFeedHtml(c.env.DB, url)))); }
   catch { return c.json({ error: t('X 글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', "Could not load the X post. Try again in a moment.") }, 502); }
@@ -1511,13 +1516,24 @@ app.get('/api/articles/:id/web-copy', async (c) => {
     .bind(c.req.param('id'), c.get('user').id)
     .first<{ url: string; title: string; content_html: string | null }>();
   if (!article) return c.json({ error: t('아티클을 찾을 수 없습니다.', "Article not found.") }, 404);
+  const isSlap = isSlapMessageUrl(article.url);
+  const targetUrl = articleTargetUrl(article);
   // 공개 미러에서 못 받은 대화는 빈 x.com 사본으로 저장하지 않는다.
-  if (xStatusUrl(article.url)) {
-    try { return c.json(xThreadWithProof(c.env, await fetchXThread(article.url, article.content_html, c.env.DB, article.title))); }
+  if (xStatusUrl(targetUrl)) {
+    const xFeedHtml = isSlap ? await storedXPostFeedHtml(c.env.DB, targetUrl) : article.content_html;
+    try {
+      return c.json(xThreadWithProof(c.env, await fetchXThread(
+        targetUrl,
+        xFeedHtml,
+        c.env.DB,
+        isSlap ? undefined : article.title,
+        isSlap && !xFeedHtml ? mirrorXPostFeedHtml(c.env.DB, targetUrl) : undefined,
+      )));
+    }
     catch { return c.json({ error: t('X 대화를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.', "Could not load the X conversation. Try again in a moment.") }, 502); }
   }
   try {
-    return c.json(await fetchWebView(article.url, c.env, c.req.query('layout') === 'phone', pageAssetProxy(c.env, new URL(c.req.url).origin)));
+    return c.json(await fetchWebView(targetUrl, c.env, c.req.query('layout') === 'phone', pageAssetProxy(c.env, new URL(c.req.url).origin)));
   } catch {
     return c.json({ error: t('원문 페이지를 불러오지 못했습니다.', "Could not load the original page.") }, 502);
   }
@@ -1547,9 +1563,16 @@ app.post('/api/articles/:id/reader-view', async (c) => {
   if (!article) {
     return c.json({ error: t('아티클을 찾을 수 없습니다.', "Article not found.") }, 404);
   }
+  const isSlap = isSlapMessageUrl(article.url);
+  const targetUrl = articleTargetUrl(article);
+  if (isSlapMessageUrl(targetUrl)) {
+    return c.json({ error: t('원문 링크가 없는 Slap 메시지입니다.', 'This Slap message has no shared article link.') }, 422);
+  }
 
   if (realFullContent(article.full_content_html) && !body.force) {
-    const publishedAt = extractOriginalPublishedAt(article.content_html, article.url) || extractOriginalPublishedAt(article.full_content_html, article.url) || article.published_at;
+    const publishedAt = !isSlap
+      ? (extractOriginalPublishedAt(article.content_html, targetUrl) || extractOriginalPublishedAt(article.full_content_html, targetUrl) || article.published_at)
+      : article.published_at;
     if (publishedAt !== article.published_at) {
       await c.env.DB.prepare('UPDATE articles SET published_at = ? WHERE id = ?').bind(publishedAt, article.id).run();
     }
@@ -1561,8 +1584,8 @@ app.post('/api/articles/:id/reader-view', async (c) => {
   }
 
   const scraped = await scrapeFullArticle(
-    article.url,
-    article.content_html,
+    targetUrl,
+    isSlap ? null : article.content_html,
     article.title,
     c.env
   );
@@ -1576,7 +1599,7 @@ app.post('/api/articles/:id/reader-view', async (c) => {
            published_at = COALESCE(?, published_at)
        WHERE id = ?`
     )
-      .bind(READER_FALLBACK_MARK, scraped.originalPublishedAt, article.id)
+      .bind(READER_FALLBACK_MARK, isSlap ? null : scraped.originalPublishedAt, article.id)
       .run();
     return c.json({ error: t('원문 본문을 불러오지 못했습니다. 사이트가 자동 접근을 막고 있을 수 있습니다.', "Could not load the original article. The site may block automated access.") }, 502);
   }
@@ -1588,12 +1611,12 @@ app.post('/api/articles/:id/reader-view', async (c) => {
          published_at = COALESCE(?, published_at)
      WHERE id = ?`
   )
-    .bind(scraped.fullContentHtml, scraped.leadImageUrl, scraped.originalPublishedAt, article.id)
+    .bind(scraped.fullContentHtml, scraped.leadImageUrl, isSlap ? null : scraped.originalPublishedAt, article.id)
     .run();
 
   return c.json({
     fullContentHtml: scraped.fullContentHtml,
-    publishedAt: scraped.originalPublishedAt || article.published_at,
+    publishedAt: (isSlap ? null : scraped.originalPublishedAt) || article.published_at,
     scrapedFromWeb: scraped.scrapedFromWeb,
     cached: false,
   });
@@ -1601,10 +1624,11 @@ app.post('/api/articles/:id/reader-view', async (c) => {
 
 // 번역과 요약은 같은 리더 본문을 쓴다. 예전 미리보기는 원문에서 한 번 다시 받는다.
 async function readerBodyForArticleTools(env: Env, article: { id: string; url: string; title: string; content_html: string | null; full_content_html: string | null }, phone: boolean) {
-  if (xStatusUrl(article.url) || isSlapMessageUrl(article.url)) return null;
+  const targetUrl = articleTargetUrl(article);
+  if (xStatusUrl(targetUrl) || isSlapMessageUrl(targetUrl)) return null;
   const cached = realFullContent(article.full_content_html);
   if (cached && !readerBodyNeedsRefresh(cached)) return cached;
-  const { fullContentHtml } = await scrapeFullArticle(article.url, article.content_html, article.title, env, phone);
+  const { fullContentHtml } = await scrapeFullArticle(targetUrl, isSlapMessageUrl(article.url) ? null : article.content_html, article.title, env, phone);
   if (fullContentHtml) await env.DB.prepare('UPDATE articles SET full_content_html=? WHERE id=? AND full_content_html IS ?')
     .bind(fullContentHtml, article.id, article.full_content_html).run();
   return fullContentHtml;
@@ -1647,28 +1671,37 @@ app.post('/api/articles/:id/translate', async (c) => {
   if (personal && !personal.deepl && !personal.ai) return c.json({ error: t('환경설정 → 번역·요약에서 내 DeepL 또는 Workers AI 계정을 연결해 주세요.', 'Connect your own DeepL or Workers AI account in Settings → Translation & summary.'), code: 'article_tool_account_required' }, 412);
   // 일반 사용자의 실행 환경에는 서버 API 키와 Workers AI 바인딩을 넣지 않는다.
   const toolEnv: Env = personal ? { DB: c.env.DB, AI_MODEL: c.env.AI_MODEL, AI: personal.ai ? personalWorkersAI(personal.ai) : undefined } : c.env;
-  const needsXThread = source === 'full' && xStatusUrl(article.url);
+  const isSlap = isSlapMessageUrl(article.url);
+  const targetUrl = articleTargetUrl(article);
+  const needsXThread = source === 'full' && xStatusUrl(targetUrl);
   const linkedUrl = body.xUrl;
-  if (linkedUrl !== undefined && (!needsXThread || typeof linkedUrl !== 'string' || !xStatusUrl(linkedUrl))) {
+  if (linkedUrl !== undefined && ((!needsXThread && !(source === 'full' && isSlap)) || typeof linkedUrl !== 'string' || !xStatusUrl(linkedUrl))) {
     return c.json({ error: t('번역할 X 글 주소를 확인해 주세요.', "Check the URL of the X post to translate.") }, 400);
   }
-  const threadUrl = linkedUrl ?? article.url;
+  const threadUrl = linkedUrl ?? targetUrl;
   const linkedThread = threadUrl !== article.url;
   let full: string | null = null;
   let xNotice: string | undefined;
-  if (needsXThread) {
+  if (needsXThread || (source === 'full' && linkedUrl !== undefined)) {
     // 답글의 원글을 미러가 주지 못한 사본도 화면에 보인 그대로 번역한다. 원글이 빠졌다고 번역까지 막으면 보이는 글도 번역할 수 없다.
     let html = verifiedXThread(c.env, threadUrl, body.xThread, true);
     if (!html) {
-      const copy = await fetchXThread(threadUrl, article.content_html, c.env.DB, linkedThread ? undefined : article.title).catch(() => null);
+      const feedHtml = isSlap ? await storedXPostFeedHtml(c.env.DB, threadUrl) : article.content_html;
+      const copy = await fetchXThread(
+        threadUrl,
+        feedHtml,
+        c.env.DB,
+        linkedThread ? undefined : article.title,
+        isSlap && !feedHtml ? mirrorXPostFeedHtml(c.env.DB, threadUrl) : undefined,
+      ).catch(() => null);
       if (copy) html = copy.html;
     }
     full = html ? xThreadTranslationBody(html) : null;
     if (full && html?.includes('class="empty parent-missing"')) xNotice = t('공개 미러가 원글을 주지 않아 화면에 보이는 대화만 번역했어요.', 'The mirror did not include the original post. Only the visible conversation was translated.');
     // 미러에서 대화를 아예 받지 못했어도 피드에 온 그 글은 번역할 수 있다. 글 안에서 연 다른 X 글은 피드 본문이 없다.
-    if (!full && (linkedThread || !article.content_html?.trim())) return c.json({ error: t('X 글을 가져오지 못했어요. 대화를 다시 불러온 뒤 번역해 주세요.', "Could not load the X post. Reload the conversation before translating.") }, 422);
+    if (!full && ((linkedThread && !isSlap) || !article.content_html?.trim())) return c.json({ error: t('X 글을 가져오지 못했어요. 대화를 다시 불러온 뒤 번역해 주세요.', "Could not load the X post. Reload the conversation before translating.") }, 422);
     if (!full) xNotice = t('공개 미러에서 대화를 받지 못해 피드에 온 글만 번역했어요.', 'The mirror did not return the conversation. Only the post from your feed was translated.');
-  } else if (source === 'full' && !isSlapMessageUrl(article.url)) {
+  } else if (source === 'full' && !isSlapMessageUrl(targetUrl)) {
     full = await readerBodyForArticleTools(c.env, article, body.phone === true);
     if (!full) return c.json({ error: t('기사 전체 본문을 가져오지 못했어요. 다시 시도하거나 원문에서 읽어 주세요.', "Could not load the full article. Try again or read the original.") }, 422);
   }
@@ -1809,9 +1842,11 @@ app.post('/api/articles/:id/summarize', async (c) => {
     ? saveArticleSummary(c.env.DB, article.id, language, result)
     : savePersonalToolResult(c.env.DB, user.id, article.id, variant, result);
   const summaryProblem = (message: string) => personal ? t('요약하지 못했어요. 연결한 Workers AI 토큰의 권한과 사용량을 확인해 주세요.', 'Could not summarize. Check the permissions and usage of your Workers AI token.') : message;
-  if (body.xUrl !== undefined || xStatusUrl(article.url)) {
-    const url = body.xUrl === undefined ? article.url : body.xUrl;
-    if (typeof url !== 'string' || !xStatusUrl(url) || !xStatusUrl(article.url)) {
+  const isSlap = isSlapMessageUrl(article.url);
+  const targetUrl = articleTargetUrl(article);
+  if (body.xUrl !== undefined || xStatusUrl(targetUrl)) {
+    const url = body.xUrl === undefined ? targetUrl : body.xUrl;
+    if (typeof url !== 'string' || !xStatusUrl(url) || (!xStatusUrl(targetUrl) && !isSlap)) {
       return c.json({ error: t('요약할 X 글 주소를 확인해 주세요.', "Check the URL of the X post to summarize.") }, 400);
     }
     const samePost = url === article.url;
@@ -1822,7 +1857,14 @@ app.post('/api/articles/:id/summarize', async (c) => {
     }
     let html = verifiedXThread(c.env, url, body.xThread);
     if (!html) {
-      const copy = await fetchXThread(url, article.content_html, c.env.DB, samePost ? article.title : undefined).catch(() => null);
+      const feedHtml = isSlap ? await storedXPostFeedHtml(c.env.DB, url) : article.content_html;
+      const copy = await fetchXThread(
+        url,
+        feedHtml,
+        c.env.DB,
+        samePost ? article.title : undefined,
+        isSlap && !feedHtml ? mirrorXPostFeedHtml(c.env.DB, url) : undefined,
+      ).catch(() => null);
       if (copy && !copy.partial) html = copy.html;
     }
     const posts = html ? xThreadSummaryPosts(html) : [];

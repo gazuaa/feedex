@@ -4,11 +4,17 @@ import { cachedArticle, readContent, writeContent } from './deviceContent';
 import { cacheGeneration } from './cachePolicy';
 import { revealCopyImages } from './articleImages';
 import { publicDeviceArticle } from '../shared/publicWebPage';
+import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
 import { isXStatusUrl } from '../shared/xFeed';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
 import { hasBrokenCopySvg } from '../shared/copySvg';
 import { hasBrokenSrcset } from '../shared/srcset';
 import { loadPublicWebCopy, PublicWebCopyError } from './publicWebCopy';
+
+/** Slap 메시지는 공유된 외부 링크를 원문 대상으로 본다. */
+function targetUrlOf(article: Pick<ArticleItem, 'url' | 'content_html'>): string {
+  return isSlapMessageUrl(article.url) ? (slapSharedUrl(article.content_html) ?? article.url) : article.url;
+}
 
 type ReaderResult = { fullContentHtml: string; publishedAt?: string };
 // textOnly: 원래 배치를 받지 못해 본문만 보여 주는 사본. 다음에 열 때 원래 배치를 다시 받도록 저장하지 않는다.
@@ -62,21 +68,22 @@ export class ArticleResources {
   }
   async cachedWeb(article: ArticleItem): Promise<WebResult | undefined> {
     const generation = cacheGeneration.get(this.account);
+    const targetUrl = targetUrlOf(article);
     const stored = await readContent(this.account, `web:${article.id}`);
     // 예전 X 글 사본은 댓글 자리만 회색으로 남은 x.com 화면이거나, 인용 글 상자가 깨진 사본이다. 지금 방식의 사본을 새로 받게 한다.
     // 깨진 SVG나 대리 경로(/page-asset/) 없이 http 그림·스타일이 남은 사본도 다시 받는다.
     // 주소 안 쉼표가 끊긴 srcset이 남은 사본(Substack 그림이 깨진 사본)도 다시 받는다.
     if (!stored || !('html' in stored.data)
-      || (isXStatusUrl(article.url) && (!stored.data.thread || stored.data.partial || !stored.data.html.includes(X_THREAD_MARK)
+      || (isXStatusUrl(targetUrl) && (!stored.data.thread || stored.data.partial || !stored.data.html.includes(X_THREAD_MARK)
         || (/<html\s+lang="(ko|en)"/i.exec(stored.data.html)?.[1] ?? 'ko') !== lang()))
       || hasBrokenCopySvg(stored.data.html)
       || hasBrokenSrcset(stored.data.html)
       || /<(?:link|img)\b[^>]+(?:href|src)=["']http:\/\//i.test(stored.data.html)
-      || (/^http:\/\//i.test(article.url) && stored.data.html.includes('<base ') && !stored.data.html.includes('data-sfeed-copy="2"'))) {
+      || (/^http:\/\//i.test(targetUrl) && stored.data.html.includes('<base ') && !stored.data.html.includes('data-sfeed-copy="2"'))) {
       this.preparedCopies.delete(article.id);
       return;
     }
-    try { this.copyOrigins.add(new URL(article.url).origin); } catch {}
+    try { this.copyOrigins.add(new URL(targetUrl).origin); } catch {}
     const prepared = this.preparedCopies.get(article.id);
     if (prepared?.source === stored.data && prepared.generation === generation) return prepared.result;
     const result = stored.data.thread ? stored.data : { ...stored.data, html: revealCopyImages(stored.data.html) };
@@ -106,7 +113,7 @@ export class ArticleResources {
   web(article: ArticleItem, background = false): Promise<WebResult> {
     const key = `web:${article.id}`;
     const running = this.requests.get(key) as Promise<WebResult> | undefined;
-    if (running && !background && this.backgroundWeb.has(key)) return isXStatusUrl(article.url) ? running : running.catch(() => this.web(article));
+    if (running && !background && this.backgroundWeb.has(key)) return isXStatusUrl(targetUrlOf(article)) ? running : running.catch(() => this.web(article));
     if (!running && background) this.backgroundWeb.add(key);
     const work = this.loadWeb(article, background);
     if (!running && background) void work.catch(() => {}).finally(() => this.backgroundWeb.delete(key));
@@ -120,15 +127,16 @@ export class ArticleResources {
   private loadWeb(article: ArticleItem, background: boolean, fresh = false): Promise<WebResult> {
     return this.once(`${fresh ? 'refresh' : 'web'}:${article.id}`, async () => {
       const started = this.claim(), generation = cacheGeneration.get(this.account), stored = fresh ? undefined : await this.cachedWeb(article);
+      const targetUrl = targetUrlOf(article);
       if (stored) return stored;
       if (!this.current()) throw new Error('Session changed');
       let result: WebResult | null = null;
       let deviceError: unknown;
       // 언론사가 서버 네트워크를 막아도 기기의 요청은 성공한다.
       // 원래 페이지 배치를 지키고 기기에 캐시한다.
-      if (publicDeviceArticle(article.url)) {
+      if (publicDeviceArticle(targetUrl)) {
         try {
-          result = await loadPublicWebCopy(article.url, { patient: !background });
+          result = await loadPublicWebCopy(targetUrl, { patient: !background });
         } catch (error) {
           // 이 사이트들은 원래 서버 요청을 막으므로, 보안 확인·로그인·유료 기사면 서버 경로로 시간을 더 쓰지 않는다.
           if (error instanceof PublicWebCopyError) throw error;
@@ -140,11 +148,11 @@ export class ArticleResources {
         try { result = await this.request<WebResult>(`/api/articles/${article.id}/web-copy`); }
         catch (error) { throw deviceError || error; }
       }
-      if (!result.textOnly && !result.partial && (!isXStatusUrl(article.url) || result.thread) && this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`web:${article.id}`, started)) {
+      if (!result.textOnly && !result.partial && (!isXStatusUrl(targetUrl) || result.thread) && this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`web:${article.id}`, started)) {
         await writeContent(this.account, `web:${article.id}`, result);
         this.prepare(article, result, result.thread ? result : { ...result, html: revealCopyImages(result.html) }, generation);
       }
-      try { this.copyOrigins.add(new URL(article.url).origin); } catch {}
+      try { this.copyOrigins.add(new URL(targetUrl).origin); } catch {}
       return result;
     });
   }
@@ -177,12 +185,13 @@ export class ArticleResources {
     const active = () => this.current() && current() && generation === cacheGeneration.get(this.account);
     const rows = articles.slice(0, 5), web: ArticleItem[] = [], reader: ArticleItem[] = [];
     for (const article of rows) {
+      const targetUrl = targetUrlOf(article);
       const mode = view(article);
       if ((this.failures.get(`${mode}:${article.id}`) || 0) > Date.now()) continue;
-      if (mode === 'reader' && !article.full_content_html) reader.push(article);
+      if (mode === 'reader' && !article.full_content_html && !isSlapMessageUrl(targetUrl)) reader.push(article);
       if (mode === 'web') {
-        let knownCopy = Boolean(publicDeviceArticle(article.url));
-        try { knownCopy ||= this.copyOrigins.has(new URL(article.url).origin); } catch {}
+        let knownCopy = Boolean(publicDeviceArticle(targetUrl));
+        try { knownCopy ||= this.copyOrigins.has(new URL(targetUrl).origin); } catch {}
         // 보통의 프레임 허용 사이트는 실제 페이지와 스크립트를 그대로 쓴다.
         if (knownCopy) web.push(article);
       }
