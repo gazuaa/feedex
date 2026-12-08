@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link2, Mail, Pencil, Share2, X } from 'lucide-react';
 import type { ArticleItem } from '../client/api';
 import { openShareLink, shareToSlap, shareToTelegram } from '../client/articleShare';
@@ -6,6 +6,7 @@ import { nativeBridge, nativePlatform } from '../client/nativeApp';
 import { opensOriginalSeparately } from '../client/originalWindow';
 import { askLink, openAsk, shareLinks, type AskService } from '../client/share';
 import { orderShareItems, readShareMenu, saveShareMenu } from '../client/shareMenu';
+import { shortcutKey } from '../client/shortcutKey';
 import { t } from '../shared/i18n';
 import { ChatGptLogo } from './ChatGptLogo';
 import { ClaudeLogo } from './ClaudeLogo';
@@ -14,6 +15,20 @@ import { GrokLogo } from './GrokLogo';
 import { ShareMenuEditor, type ShareMenuItem } from './ShareMenuEditor';
 import { TelegramLogo, ThreadsLogo, XBrandLogo } from './ShareBrandLogos';
 import { SlapLogo } from './SlapLogo';
+
+/** 공유 창 안에서 바로 실행할 항목별 단축키. */
+export const SHARE_SHORTCUTS: Record<string, string> = {
+  'copy-link': 'L',
+  slap: 'S',
+  x: 'X',
+  grok: 'G',
+  chatgpt: 'C',
+  claude: 'A',
+  gemini: 'M',
+  threads: 'R',
+  telegram: 'T',
+  email: 'E',
+};
 
 interface ArticleShareMenuProps {
   article: ArticleItem;
@@ -64,6 +79,39 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     openAsk(service, article.url, true, opensOriginalSeparately());
     close();
   };
+  const visibleIdsRef = useRef<string[]>([]);
+  const actionLinks = shareLinks({ title, url: article.url });
+  const shortcutActions = useRef<Record<string, () => void>>({});
+  shortcutActions.current = {
+    'copy-link': () => { onCopyLink(); onClose(); },
+    slap: () => { void shareToSlap(article, onNotice, onClose, { preventDefault() {} }); },
+    x: () => openShareLink(actionLinks.x, onClose),
+    grok: () => askAI('grok', onClose),
+    chatgpt: () => askAI('chatgpt', onClose),
+    claude: () => askAI('claude', onClose),
+    gemini: () => askAI('gemini', onClose),
+    threads: () => openShareLink(actionLinks.threads, onClose),
+    telegram: () => shareToTelegram(actionLinks, onClose),
+    email: () => openShareLink(actionLinks.email, onClose),
+  };
+  useEffect(() => {
+    if (shareEditing) return;
+    // 공유 창이 열려 있는 동안 현재 보이는 항목에 묶인 단일 키 단축키를 받는다.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      const key = shortcutKey(event);
+      const id = visibleIdsRef.current.find((entryId) => SHARE_SHORTCUTS[entryId]?.toLowerCase() === key);
+      const action = id ? shortcutActions.current[id] : undefined;
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      action();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [shareEditing]);
   /**
    * 공유 방법: 링크 복사 → Slap과 공유 사이트 → 이메일. 휴대폰(터치 화면)에서는 시스템 공유를 맨 위에 둔다.
    * 컴퓨터의 시스템 공유는 이메일 정도만 떠서 쓸모가 없으므로 데스크톱과 데스크톱 앱에서는 보이지 않는다.
@@ -75,6 +123,11 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     const icon = (glyph: React.ReactNode, brand = false) => (
       <span className="feedex-share-action-icon" data-brand={brand || undefined} aria-hidden="true">{glyph}</span>
     );
+    const keyBadge = (id: string) => {
+      const key = SHARE_SHORTCUTS[id];
+      return !popover && key ? <kbd className="feedex-share-key" aria-hidden="true">{key}</kbd> : null;
+    };
+    const shortcutAttr = (id: string) => SHARE_SHORTCUTS[id]?.toLowerCase();
     const slapLogo = <SlapLogo size={16} className="shrink-0" />;
     const xLogo = <XBrandLogo size={16} className="shrink-0" />;
     const grokLogo = <GrokLogo size={16} className="shrink-0" />;
@@ -83,7 +136,7 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
     const geminiLogo = <GeminiLogo size={16} className="shrink-0" />;
     const threadsLogo = <ThreadsLogo size={16} className="shrink-0" />;
     const telegramLogo = <TelegramLogo size={16} className="shrink-0" />;
-    const links = shareLinks({ title, url: article.url });
+    const links = actionLinks;
     const phoneShare = isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
       && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
     // 공유 방법 목록. 순서와 숨김은 사용자가 '편집'에서 바꾸고 이 기기에 남는다(client/shareMenu.ts).
@@ -93,30 +146,32 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
       phoneShare && { id: 'device', label: t('다른 앱으로 공유', 'Share to another app'), icon: <Share2 size={16} aria-hidden="true" />,
         node: <button type="button" className={option} onClick={() => shareWithDevice(close)}>{icon(<Share2 size={18} aria-hidden="true" />)}{t('다른 앱으로 공유', 'Share to another app')}</button> },
       { id: 'copy-link', label: t('링크 복사', 'Copy link'), icon: <Link2 size={16} aria-hidden="true" />,
-        node: <button type="button" className={option} onClick={() => { onCopyLink(); close(); }}>{icon(<Link2 size={18} aria-hidden="true" />)}{t('링크 복사', 'Copy link')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('copy-link')} onClick={() => { onCopyLink(); close(); }}>{icon(<Link2 size={18} aria-hidden="true" />)}<span>{t('링크 복사', 'Copy link')}</span>{keyBadge('copy-link')}</button> },
       { id: 'slap', label: t('Slap에 공유', 'Share to Slap'), icon: slapLogo,
-        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(article, onNotice, close, event)}>{icon(slapLogo, true)}{t('Slap에 공유', 'Share to Slap')}</a> },
+        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={shortcutAttr('slap')} onClick={(event) => void shareToSlap(article, onNotice, close, event)}>{icon(slapLogo, true)}<span>{t('Slap에 공유', 'Share to Slap')}</span>{keyBadge('slap')}</a> },
       { id: 'x', label: t('X에 공유', 'Share to X'), icon: xLogo,
-        node: <button type="button" className={option} onClick={() => openShareLink(links.x, close)}>{icon(xLogo, true)}{t('X에 공유', 'Share to X')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('x')} onClick={() => openShareLink(links.x, close)}>{icon(xLogo, true)}<span>{t('X에 공유', 'Share to X')}</span>{keyBadge('x')}</button> },
       { id: 'grok', label: t('Grok에 묻기', 'Ask Grok'), icon: grokLogo,
-        node: <button type="button" className={option} onClick={() => askAI('grok', close)}>{icon(grokLogo, true)}{t('Grok에 묻기', 'Ask Grok')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('grok')} onClick={() => askAI('grok', close)}>{icon(grokLogo, true)}<span>{t('Grok에 묻기', 'Ask Grok')}</span>{keyBadge('grok')}</button> },
       { id: 'chatgpt', label: t('ChatGPT에 묻기', 'Ask ChatGPT'), icon: chatGptLogo,
-        node: <button type="button" className={option} onClick={() => askAI('chatgpt', close)}>{icon(chatGptLogo, true)}{t('ChatGPT에 묻기', 'Ask ChatGPT')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('chatgpt')} onClick={() => askAI('chatgpt', close)}>{icon(chatGptLogo, true)}<span>{t('ChatGPT에 묻기', 'Ask ChatGPT')}</span>{keyBadge('chatgpt')}</button> },
       { id: 'claude', label: t('Claude에 묻기', 'Ask Claude'), icon: claudeLogo,
-        node: <button type="button" className={option} onClick={() => askAI('claude', close)}>{icon(claudeLogo, true)}{t('Claude에 묻기', 'Ask Claude')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('claude')} onClick={() => askAI('claude', close)}>{icon(claudeLogo, true)}<span>{t('Claude에 묻기', 'Ask Claude')}</span>{keyBadge('claude')}</button> },
       { id: 'gemini', label: t('Gemini에 묻기', 'Ask Gemini'), icon: geminiLogo,
-        node: <button type="button" className={option} onClick={() => askAI('gemini', close)}>{icon(geminiLogo, true)}{t('Gemini에 묻기', 'Ask Gemini')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('gemini')} onClick={() => askAI('gemini', close)}>{icon(geminiLogo, true)}<span>{t('Gemini에 묻기', 'Ask Gemini')}</span>{keyBadge('gemini')}</button> },
       { id: 'threads', label: t('Threads에 공유', 'Share to Threads'), icon: threadsLogo,
-        node: <a className={option} href={links.threads} target="_blank" rel="noopener noreferrer" onClick={(event) => openShareLink(links.threads, close, event)}>{icon(threadsLogo, true)}{t('Threads에 공유', 'Share to Threads')}</a> },
+        node: <a className={option} href={links.threads} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={shortcutAttr('threads')} onClick={(event) => openShareLink(links.threads, close, event)}>{icon(threadsLogo, true)}<span>{t('Threads에 공유', 'Share to Threads')}</span>{keyBadge('threads')}</a> },
       { id: 'telegram', label: t('텔레그램으로 공유', 'Share to Telegram'), icon: telegramLogo,
-        node: <button type="button" className={option} onClick={() => shareToTelegram(links, close)}>{icon(telegramLogo, true)}{t('텔레그램으로 공유', 'Share to Telegram')}</button> },
+        node: <button type="button" className={option} aria-keyshortcuts={shortcutAttr('telegram')} onClick={() => shareToTelegram(links, close)}>{icon(telegramLogo, true)}<span>{t('텔레그램으로 공유', 'Share to Telegram')}</span>{keyBadge('telegram')}</button> },
       nativePlatform() !== 'mac' && { id: 'email', label: t('이메일로 공유', 'Share by email'), icon: <Mail size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.email} onClick={(event) => openShareLink(links.email, close, event)}>{icon(<Mail size={18} aria-hidden="true" />)}{t('이메일로 공유', 'Share by email')}</a> },
+        node: <a className={option} href={links.email} aria-keyshortcuts={shortcutAttr('email')} onClick={(event) => openShareLink(links.email, close, event)}>{icon(<Mail size={18} aria-hidden="true" />)}<span>{t('이메일로 공유', 'Share by email')}</span>{keyBadge('email')}</a> },
     ] as (false | (ShareMenuItem & { node: React.ReactNode }))[]).filter((entry): entry is ShareMenuItem & { node: React.ReactNode } => Boolean(entry));
     const ordered = orderShareItems(entries, shareMenu.order);
+    const visible = ordered.filter((entry) => !shareMenu.hidden.includes(entry.id));
+    visibleIdsRef.current = visible.map((entry) => entry.id);
     if (shareEditing) return <ShareMenuEditor items={ordered} hidden={shareMenu.hidden}
       onChange={(order, hidden) => { const next = { order, hidden }; setShareMenu(next); saveShareMenu(next); }} onDone={() => setShareEditing(false)} />;
-    return ordered.filter((entry) => !shareMenu.hidden.includes(entry.id)).map((entry) => <React.Fragment key={entry.id}>{entry.node}</React.Fragment>);
+    return visible.map((entry) => <React.Fragment key={entry.id}>{entry.node}</React.Fragment>);
   };
 
   return popover ? (

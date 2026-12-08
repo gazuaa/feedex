@@ -253,6 +253,8 @@ interface ArticleDrawerProps {
   onNotice: (message: string) => void;
   // 이 창에서 원문으로 넘어가기 직전. 돌아왔을 때 보던 자리를 되살리도록 남긴다.
   onLeaveForOriginal?: () => void;
+  /** X 글·프로필처럼 위에 다른 화면이 겹치지 않아 H 공유 단축키를 받을지. */
+  shareShortcutActive?: boolean;
   hasPrev: boolean;
   hasNext: boolean;
   isDark: boolean;
@@ -325,6 +327,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   onCopyLink,
   onNotice,
   onLeaveForOriginal,
+  shareShortcutActive = true,
   hasPrev,
   hasNext,
   isDark,
@@ -454,10 +457,11 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   };
   const openShareRef = useRef(openShare); openShareRef.current = openShare;
   useEffect(() => {
+    if (!shareShortcutActive) return;
     const share = () => openShareRef.current();
     window.addEventListener(SHARE_ARTICLE_EVENT, share);
     return () => window.removeEventListener(SHARE_ARTICLE_EVENT, share);
-  }, []);
+  }, [shareShortcutActive]);
   const topRef = useRef<HTMLDivElement>(null), bodyRef = useRef<HTMLDivElement>(null), copyRef = useRef<HTMLIFrameElement>(null);
   // 데스크톱 위쪽 도구 막대는 폭에 맞춰 단계적으로 줄어든다. 0: 글자까지 모두, 1: 아이콘만, 2: 덜 쓰는 버튼은 더보기 메뉴로, 3: 간격까지 줄인다.
   // 정해진 폭 기준 대신 실제로 한 줄에 들어가는 첫 단계를 재서 고른다(글꼴·화면 배율마다 필요한 폭이 달라서).

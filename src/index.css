@@ -971,6 +971,8 @@ html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-
   .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > .feedex-share-action-icon[data-brand] { background: transparent; transform: translateY(-1px) scale(1.04); }
   html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):hover > .feedex-share-action-icon:not([data-brand]) { color: #34d399; }
 }
+.feedex-share-key { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 5px; font-size: 10.5px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1; color: var(--feedex-muted); background: #94a3b81a; border: 1px solid #94a3b838; }
+@media (hover: none) and (pointer: coarse) { .feedex-share-key { display: none; } }
 .feedex-share-edit { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .feedex-share-edit > button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; color: var(--feedex-muted); opacity: .7; }
 .feedex-share-edit > button:is(:hover, :active, :focus-visible) { opacity: 1; background: #10b9811a; color: #10b981; }

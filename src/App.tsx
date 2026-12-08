@@ -2026,11 +2026,12 @@ export const App: React.FC = () => {
               onCopyLink={(article) => handleCopyLink(article.url)}
               onNotice={setNotice}
               onLeaveForOriginal={() => saveResumePoint(true)}
+              shareShortcutActive={!(xProfileOpen || xPostOpen)}
               hasPrev={Boolean(articleNeighbors.prev)}
               hasNext={Boolean(articleNeighbors.next)}
               isDark={isDark}
             /></div>}
-            {xPostTarget && xPostOpen && (isMobile || !xProfileOpen) && <div className="contents" inert={xProfileOpen || undefined}><XPostPanel key={`${xPostTarget.articleId}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle!} target={xPostTarget} onBack={() => setXPostTarget(null)} onNotice={setNotice} isDark={isDark} /></div>}
+            {xPostTarget && xPostOpen && (isMobile || !xProfileOpen) && <div className="contents" inert={xProfileOpen || undefined}><XPostPanel key={`${xPostTarget.articleId}:${xPostTarget.url}`} accountId={user.id} source={selectedArticle!} target={xPostTarget} onBack={() => setXPostTarget(null)} onNotice={setNotice} isDark={isDark} active={!xProfileOpen} /></div>}
             {xProfileTarget && xProfileOpen && <XProfilePanel key={xProfileTarget.url} accountId={user.id} source={selectedArticle!} target={xProfileTarget} onBack={() => setXProfileTarget(null)} onNotice={setNotice} isDark={isDark} />}
           </ErrorBoundary>
         }

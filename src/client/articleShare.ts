@@ -19,6 +19,8 @@ export function openShareLink(url: string, close: () => void, linkEvent?: ShareC
     // 링크를 누른 경우에는 브라우저의 기본 동작이 끝난 뒤 메뉴를 닫는다.
     window.setTimeout(close, 0);
     return;
+  } else if (url.startsWith('mailto:')) {
+    window.location.href = url;
   } else {
     window.open(url, '_blank', 'noopener,noreferrer');
   }

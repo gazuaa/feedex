@@ -12,6 +12,7 @@ import { useCopyTheme } from '../client/copyTheme';
 import { useXPostFrame, useXReadingCarry } from '../client/xPostFrame';
 import { X_THREAD_MARK, X_THREAD_STYLE, X_VIDEO_STYLE } from '../shared/xThreadStyle';
 import type { XPost } from '../client/xTimeline';
+import { SHARE_ARTICLE_EVENT } from '../client/frameKeys';
 import { t } from '../shared/i18n';
 
 export interface XPostTarget { articleId: string; url: string; quote?: XPost['quote'] }
@@ -50,7 +51,7 @@ function enhanceCopyHtml(html: string, quote?: XPost['quote']): string {
 }
 
 /** 구독 목록을 바꾸지 않고 인용 글·댓글을 현재 본문 영역에서 읽는다. */
-export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark, nested = false }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean; nested?: boolean }) {
+export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark, nested = false, active = true }: { accountId: string; source: ArticleItem; target: XPostTarget; onBack: () => void; onNotice?: (text: string) => void; isDark: boolean; nested?: boolean; active?: boolean }) {
   const url = target.url, [retry, setRetry] = useState(0);
   // 이 글에서 인용·댓글로 넘어간 글. 같은 화면을 하나 더 그 위에 쌓는다.
   const [child, setChild] = useState<XPostTarget | null>(null);
@@ -71,6 +72,17 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
   const isMobile = useMobileViewport();
   const [sharing, setSharing] = useState(false);
   const [assisting, setAssisting] = useState(false);
+  const isActive = active && !child;
+  useEffect(() => {
+    if (!isActive) return;
+    // 지금 보이는 X 글 화면에서만 H 공유 단축키를 받는다.
+    const onShare = () => {
+      setAssisting(false);
+      setSharing(true);
+    };
+    window.addEventListener(SHARE_ARTICLE_EVENT, onShare);
+    return () => window.removeEventListener(SHARE_ARTICLE_EVENT, onShare);
+  }, [isActive]);
   useEffect(() => {
     if (!assisting) return;
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setAssisting(false); } };
@@ -215,7 +227,7 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
   const assistLabel = t('번역 및 AI 요약', 'Translation and AI summary');
   const assistItem = `flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`;
   const summaryAction = activeSummary?.pending ? t('요약 취소', 'Cancel summary') : activeSummary?.open ? t('요약 닫기', 'Close summary') : t('요약', 'Summary');
-  const next = child ? <XPostPanel key={child.url} accountId={accountId} source={source} target={child} onBack={() => setChild(null)} onNotice={onNotice} isDark={isDark} nested /> : null;
+  const next = child ? <XPostPanel key={child.url} accountId={accountId} source={source} target={child} onBack={() => setChild(null)} onNotice={onNotice} isDark={isDark} nested active={active} /> : null;
   // 컴퓨터에서는 넘어간 글이 이 글 자리를 차지한다. 휴대폰에서는 이 글을 그대로 둔 채 위에 쌓아, 뒤로 밀 때 이 글이 드러나게 한다.
   if (next && !isMobile) return next;
   return <><div className="contents" inert={Boolean(next) || undefined}><section aria-label={t('앱에서 X 글 보기', 'X post in the app')} className={`feedex-article-reader fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex h-full min-h-0 min-w-0 w-full flex-col ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
@@ -242,7 +254,7 @@ export function XPostPanel({ accountId, source, target, onBack, onNotice, isDark
           </div>
         </>}
       </div>
-      <button type="button" aria-label={t('글 공유', 'Share post')} title={t('글 공유', 'Share post')} aria-expanded={sharing} aria-haspopup="dialog" className="p-3" onClick={() => setSharing(true)}><Share2 size={19} /></button>
+      <button type="button" aria-label={t('글 공유', 'Share post')} title={t('글 공유 (H)', 'Share post (H)')} aria-expanded={sharing} aria-haspopup="dialog" className="p-3" onClick={() => setSharing(true)}><Share2 size={19} /></button>
       <button type="button" aria-label={t('X 글 새로고침', 'Reload X post')} className="p-3" onClick={() => { setCopy(null); setRetry((value) => value + 1); }}><RefreshCw size={19} /></button>
       <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('X에서 열기', 'Open on X')} className="p-3"><ExternalLink size={19} /></a>
     </header>
