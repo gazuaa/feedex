@@ -395,6 +395,13 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             <span>{t('피드 검색 · 추가', 'Search · add')}</span>
           </button>
 
+          {xAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('x')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'x' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
+            <Users className="w-4 h-4" /><span>{t('X 팔로우', 'X follows')}</span>
+          </button>}
+          {slapAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('slap')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'slap' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
+            <SlapLogo className="w-4 h-4 rounded-sm" /><span>Slap</span>
+          </button>}
+
           <button
             type="button"
             disabled={modalBusy}
@@ -408,12 +415,6 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             <FileCode2 className="w-4 h-4" />
             <span>OPML<span className="hidden sm:inline">{t(' 가져오기 / 내보내기', ' import / export')}</span></span>
           </button>
-          {xAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('x')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'x' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
-            <Users className="w-4 h-4" /><span>{t('X 팔로우', 'X follows')}</span>
-          </button>}
-          {slapAllowed && <button type="button" disabled={modalBusy} onClick={() => setTab('slap')} className={`px-3 sm:px-4 py-2.5 shrink-0 whitespace-nowrap text-xs font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer ${tab === 'slap' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400'}`}>
-            <SlapLogo className="w-4 h-4 rounded-sm" /><span>Slap</span>
-          </button>}
         </div>
 
         {/* 안내 띠 */}
