@@ -151,11 +151,13 @@ private let coinDeskTopGapScript = ###"""
 """###
 
 @MainActor
-final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, ASWebAuthenticationPresentationContextProviding {
+final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, ASWebAuthenticationPresentationContextProviding, PageFinding {
     let home: URL
     private let notifications: NativeNotifications
     private let app: WKWebView
     private let article: WKWebView
+    let pageFindBar = PageFindBar()
+    var searchablePage: WKWebView { article.isHidden ? app : article }
     private let spinner = NSProgressIndicator()
     private var shownArticle: URL?
     private var articleLoad: WKNavigation?
@@ -216,6 +218,13 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         content.addSubview(app)
         content.addSubview(article)
         content.addSubview(spinner)
+        content.addSubview(pageFindBar)
+        pageFindBar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            pageFindBar.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
+            pageFindBar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+            pageFindBar.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8),
+        ])
         window.contentView = content
         app.frame = content.bounds
         app.pageZoom = CGFloat(appScale)
@@ -360,6 +369,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
 
     private func updateArticle() {
         article.isHidden = !(wantsArticle && articleReady)
+        pageFindBar.follow(searchablePage)
         let loading = wantsArticle && !articleReady
         spinner.sizeToFit()
         spinner.frame.origin = NSPoint(x: article.frame.midX - spinner.frame.width / 2, y: article.frame.midY - spinner.frame.height / 2)
@@ -382,6 +392,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageFindBar.didLoad(webView)
         if webView === article, navigation === articleLoad { fit { [weak self] in self?.reveal() } }
         if webView === app { debug?.runScript(in: app) }
     }

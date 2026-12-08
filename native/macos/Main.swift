@@ -72,7 +72,10 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
         item(NativeLanguage.text("편집", "Edit"), [
             (NativeLanguage.text("실행 취소", "Undo"), Selector(("undo:")), "z", nil), (NativeLanguage.text("다시 실행", "Redo"), Selector(("redo:")), "Z", nil),
             (NativeLanguage.text("잘라내기", "Cut"), #selector(NSText.cut(_:)), "x", nil), (NativeLanguage.text("복사", "Copy"), #selector(NSText.copy(_:)), "c", nil),
-            (NativeLanguage.text("붙여넣기", "Paste"), #selector(NSText.paste(_:)), "v", nil), (NativeLanguage.text("모두 선택", "Select All"), #selector(NSText.selectAll(_:)), "a", nil)
+            (NativeLanguage.text("붙여넣기", "Paste"), #selector(NSText.paste(_:)), "v", nil), (NativeLanguage.text("모두 선택", "Select All"), #selector(NSText.selectAll(_:)), "a", nil),
+            (NativeLanguage.text("페이지에서 찾기…", "Find in Page…"), #selector(showPageFind), "f", self),
+            (NativeLanguage.text("다음 찾기", "Find Next"), #selector(findNext), "g", self),
+            (NativeLanguage.text("이전 찾기", "Find Previous"), #selector(findPrevious), "G", self)
         ])
         item(NativeLanguage.text("보기", "View"), [
             (NativeLanguage.text("전체 글", "All Articles"), #selector(selectLibraryTab(_:)), "1", self),
@@ -96,6 +99,16 @@ final class FeedExApplication: NSObject, NSApplicationDelegate {
     @objc private func shrinkApp() { main?.changeAppScale("smaller") }
     @objc private func resetAppScale() { main?.changeAppScale("reset") }
     @objc private func reloadMain() { main?.reloadApp() }
+    private var findingWindow: (any PageFinding)? { NSApp.keyWindow?.windowController as? any PageFinding }
+    @objc private func showPageFind() {
+        if let findingWindow { findingWindow.pageFindBar.show(in: findingWindow.searchablePage) }
+    }
+    @objc private func findNext() {
+        if let findingWindow { findingWindow.pageFindBar.step(in: findingWindow.searchablePage, backwards: false) }
+    }
+    @objc private func findPrevious() {
+        if let findingWindow { findingWindow.pageFindBar.step(in: findingWindow.searchablePage, backwards: true) }
+    }
     @objc private func articleBack() { main?.articleBack() }
     @objc private func articleForward() { main?.articleForward() }
     @objc private func showMainFromMenu() { showMain() }

@@ -19,8 +19,10 @@ func articleLink(_ url: URL) -> URL? {
 }
 
 @MainActor
-final class ReaderWindow: NSWindowController, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+final class ReaderWindow: NSWindowController, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, PageFinding {
     let browser: WKWebView
+    let pageFindBar = PageFindBar()
+    var searchablePage: WKWebView { browser }
     private let address = NSTextField()
     private let status = NSTextField(labelWithString: "")
     private let back = NSButton(title: NativeLanguage.text("이전", "Back"), target: nil, action: nil)
@@ -71,7 +73,7 @@ final class ReaderWindow: NSWindowController, WKNavigationDelegate, WKUIDelegate
         let footer = NSStackView(views: [status])
         footer.edgeInsets = NSEdgeInsets(top: 5, left: 12, bottom: 5, right: 12)
 
-        let content = NSStackView(views: [controls, browser, footer])
+        let content = NSStackView(views: [controls, pageFindBar, browser, footer])
         content.orientation = .vertical
         content.alignment = .width
         content.spacing = 0
@@ -155,6 +157,7 @@ final class ReaderWindow: NSWindowController, WKNavigationDelegate, WKUIDelegate
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageFindBar.didLoad(webView)
         updateControls()
         status.stringValue = webView.url?.host ?? ""
         window?.title = webView.title.map { NativeLanguage.text("feedex 읽기 · \($0)", "feedex Reader · \($0)") } ?? NativeLanguage.text("feedex 읽기", "feedex Reader")
