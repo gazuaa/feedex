@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { AtSign, ExternalLink, Link2, Mail, MessageSquare, Pencil, Send, Share2, X } from 'lucide-react';
+import { AtSign, ExternalLink, Link2, Mail, Pencil, Send, Share2, X } from 'lucide-react';
 import type { ArticleItem } from '../client/api';
 import { openShareLink, shareToSlap, shareToTelegram } from '../client/articleShare';
 import { nativeBridge, nativePlatform } from '../client/nativeApp';
@@ -12,6 +12,7 @@ import { ClaudeLogo } from './ClaudeLogo';
 import { GeminiLogo } from './GeminiLogo';
 import { GrokLogo } from './GrokLogo';
 import { ShareMenuEditor, type ShareMenuItem } from './ShareMenuEditor';
+import { SlapLogo } from './SlapLogo';
 
 interface ArticleShareMenuProps {
   article: ArticleItem;
@@ -70,6 +71,7 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
   const shareOptions = (close: () => void) => {
     const option = 'flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-left hover:bg-emerald-500/10';
     const icon = (glyph: React.ReactNode) => <span className="feedex-share-action-icon" aria-hidden="true">{glyph}</span>;
+    const slapLogo = <SlapLogo className="h-4 w-4 shrink-0" />;
     const links = shareLinks({ title, url: article.url });
     const phoneShare = isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
       && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
@@ -81,8 +83,8 @@ export function ArticleShareMenu({ article, isDark, isMobile, popover = false, o
         node: <button type="button" className={option} onClick={() => shareWithDevice(close)}>{icon(<Share2 size={16} aria-hidden="true" />)}{t('다른 앱으로 공유', 'Share to another app')}</button> },
       { id: 'copy-link', label: t('링크 복사', 'Copy link'), icon: <Link2 size={16} aria-hidden="true" />,
         node: <button type="button" className={option} onClick={() => { onCopyLink(); close(); }}>{icon(<Link2 size={16} aria-hidden="true" />)}{t('링크 복사', 'Copy link')}</button> },
-      { id: 'slap', label: t('Slap에 공유', 'Share to Slap'), icon: <MessageSquare size={16} aria-hidden="true" />,
-        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(article, onNotice, close, event)}>{icon(<MessageSquare size={16} aria-hidden="true" />)}{t('Slap에 공유', 'Share to Slap')}</a> },
+      { id: 'slap', label: t('Slap에 공유', 'Share to Slap'), icon: slapLogo,
+        node: <a className={option} href={links.slap} target="_blank" rel="noopener noreferrer" onClick={(event) => void shareToSlap(article, onNotice, close, event)}>{icon(slapLogo)}{t('Slap에 공유', 'Share to Slap')}</a> },
       { id: 'x', label: t('X에 공유', 'Share to X'), icon: <ExternalLink size={16} aria-hidden="true" />,
         node: <button type="button" className={option} onClick={() => openShareLink(links.x, close)}>{icon(<ExternalLink size={16} aria-hidden="true" />)}{t('X에 공유', 'Share to X')}</button> },
       { id: 'grok', label: t('Grok에 묻기', 'Ask Grok'), icon: <GrokLogo />,
