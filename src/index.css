@@ -1026,6 +1026,11 @@ html.dark .feedex-slap-context-back { color: #34d399; }
 .feedex-slap-original { padding-top: 1rem; border-top: 1px solid var(--feedex-border); }
 .feedex-slap-original-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 0.9rem; font-size: 12px; font-weight: 600; color: #059669; }
 html.dark .feedex-slap-original-head { color: #34d399; }
+.feedex-slap-linked-article img {
+  width: auto;
+  max-width: min(100%, 36rem);
+  max-height: min(20rem, 44dvh);
+}
 
 /* 공유된 X 글은 웹 보기처럼 글쓴이와 본문을 나란히 놓고 문단의 공백을 살린다. */
 .feedex-slap-x-reader { --slap-x-width: 42rem; }

@@ -1714,7 +1714,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 base={slapSourceUrl}
                 title={article.title.replace(/^↳\s*/, '')}
                 style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
-                className={`feedex-article-content ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
+                className={`feedex-article-content feedex-slap-linked-article ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
               />
             </section>
           )}
