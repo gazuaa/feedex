@@ -3,7 +3,7 @@ import { xProfile } from './xFeed';
 // X 글 웹 사본의 모양. 서버가 만든 사본과 기기가 먼저 그리는 미리보기가 같이 쓴다.
 // 사본을 만드는 방식이 바뀌면 숫자를 올린다. 기기는 이 표시가 없는 저장 사본을 버리고 새로 받는다.
 // 사본 모양이 바뀌면 숫자를 올린다. 기기에 저장한 예전 사본(예: 아티클을 펼치기 전 카드)을 다시 받게 한다.
-export const X_THREAD_MARK = '<meta name="sfeed-x-thread" content="9">';
+export const X_THREAD_MARK = '<meta name="sfeed-x-thread" content="10">';
 
 /** 검증된 계정으로 연결한다. HTML은 호출하는 쪽에서 먼저 이스케이프한다. */
 export function xThreadAuthorLink(handle: string, html: string, avatar = false): string {
@@ -13,9 +13,10 @@ export function xThreadAuthorLink(handle: string, html: string, avatar = false):
   return `<a${imageLink} href="${profile.url}" target="_blank" rel="noopener noreferrer">${html}</a>`;
 }
 
+// 짧은 글은 X처럼 640px 칸에 두지만, 긴 X 아티클은 창 폭을 넉넉히 쓴다(그림·표가 작아지지 않게).
 export const X_THREAD_STYLE = `
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#0f1419;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
-main{max-width:640px;margin:0 auto;padding:8px 16px 32px}a{color:#1d9bf0;text-decoration:none}a:hover{text-decoration:underline}
+main{max-width:640px;margin:0 auto;padding:8px 16px 32px}main:has(.x-article){max-width:1000px;padding:8px 28px 40px}a{color:#1d9bf0;text-decoration:none}a:hover{text-decoration:underline}
 .quote,.card,.photo{text-decoration:none!important}
 .x-article{margin-top:4px}.x-article h2{font-size:26px;line-height:1.25;margin:16px 0 12px}.x-article h3{font-size:20px;line-height:1.3;margin:22px 0 8px}.x-article p{margin:0 0 14px}.x-article ul,.x-article ol{margin:0 0 14px;padding-left:22px}.x-article li{margin:4px 0}.x-article blockquote{margin:0 0 14px;padding-left:12px;border-left:3px solid #cfd9de;color:#536471}.x-article pre{white-space:pre-wrap;font-size:14px;margin:0 0 14px}.x-article .media{margin:4px 0 14px}.x-article .media img{max-height:none;object-fit:contain}
 .post{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #eff3f4}.post.main{padding:16px 0}.post.main .text{font-size:19px;line-height:1.4}
