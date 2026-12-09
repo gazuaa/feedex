@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
+import { parseHTML } from 'linkedom';
 
 const vite = await createServer({
   configFile: false,
@@ -23,7 +24,7 @@ try {
   const { MobileLibrary } = await vite.ssrLoadModule('/src/components/MobileLibrary.tsx');
   const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
   const { ArticleList } = await vite.ssrLoadModule('/src/components/ArticleList.tsx');
-  const { extractSlapThreadLabel } = await vite.ssrLoadModule('/src/client/slapMarkup.ts');
+  const { extractSlapThreadLabel, upgradeSlapMarkup } = await vite.ssrLoadModule('/src/client/slapMarkup.ts');
   const { upsertFeedAndArticles } = await vite.ssrLoadModule('/src/server/seedService.ts');
 
   const OWNER_EMAIL = 'owner@example.test';
@@ -322,6 +323,31 @@ try {
     'https://x.com/user/status/123',
   );
   assert.equal(slapSharedUrl('<figure><img src="https://slap.jyk.workers.dev/?team=t&open=c" /></figure><p>chat only</p>'), null);
+
+  // Slap에 공유된 지갑 조회 사이트는 미리보기 문구 대신 주소를 제목으로 쓴다.
+  const walletUrl = 'https://hiddenfunds.xyz/check';
+  const walletPreview = { url: walletUrl, title: 'Check your wallets', description: 'Paste wallet addresses', site: 'hiddenfunds.xyz', image: null };
+  const walletFeed = slapChannelToParsedFeed({
+    ...engData,
+    messages: [{ ...engData.messages[0], body: walletUrl, threadTs: null, files: [], previews: [walletPreview] }],
+  }, env, 'https://feedex.example.test');
+  const walletArticle = walletFeed.articles[0];
+  assert.equal(walletArticle.title, 'hiddenfunds.xyz');
+  assert.match(walletArticle.contentHtml, />hiddenfunds\.xyz<\/a>/);
+  assert.doesNotMatch(walletArticle.contentHtml, /Check your wallets|feedex-slap-preview-site/);
+  assert.equal(slapSharedUrl(walletArticle.contentHtml), walletUrl);
+
+  // 저장된 옛 카드와 기사 판별을 끝낸 다른 사이트도 화면에서 제목을 고친다.
+  const legacyCard = (url, site, title) => `<div class="feedex-slap-preview"><div class="feedex-slap-preview-body"><small class="feedex-slap-preview-site">${site}</small><a class="feedex-slap-preview-title" href="${url}">${title}</a></div></div>`;
+  const toolUrl = 'https://tools.example.test/start';
+  const { document: cardDoc } = parseHTML(`<div id="cards">${legacyCard(walletUrl, 'hiddenfunds.xyz', 'Check your wallets')}${legacyCard(toolUrl, 'Tools', 'Get started')}${legacyCard('https://news.example.test/story', 'News', 'Article headline')}</div>`);
+  const cards = cardDoc.getElementById('cards');
+  upgradeSlapMarkup(cards, null, undefined, toolUrl);
+  const cardTitles = [...cards.querySelectorAll('.feedex-slap-preview-title')].map((node) => node.textContent);
+  assert.deepEqual(cardTitles, ['hiddenfunds.xyz', 'tools.example.test', 'Article headline']);
+  assert.equal(cards.querySelector('.feedex-slap-preview-title').getAttribute('href'), walletUrl);
+  assert.equal(cards.querySelectorAll('.feedex-slap-preview-site').length, 1);
+  assert.match(cards.querySelector('.feedex-slap-preview-action').textContent, /사이트 열기|Open site/);
   assert.ok(engArticle.thumbnailUrl?.startsWith('https://feedex.example.test/slap-asset/'), 'first image uses signed /slap-asset URL');
 
   // 4. serveSlapAsset 서명·미구독·활성 구독자 바이트 반환 확인

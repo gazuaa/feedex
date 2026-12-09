@@ -93,6 +93,19 @@ export function parseSlapChannelFeed(url?: string | null): { teamId: string; cha
 
 export const isSlapChannelFeed = (url?: string | null): boolean => Boolean(parseSlapChannelFeed(url));
 
+/** 일반 웹사이트의 링크 제목에는 페이지 문구 대신 사이트 주소를 쓴다. */
+export function slapWebsiteTitle(url: string, confirmedWebsite = false): string | null {
+  try {
+    const target = new URL(url);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) return null;
+    const host = target.hostname.replace(/^www\./, '');
+    // 지갑 조회 사이트는 기사 본문 판별이 끝나기 전에도 사이트 제목으로 표시한다.
+    return confirmedWebsite || host === 'hiddenfunds.xyz' ? host : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 글의 원문 주소가 Slap 채널 메시지인지 확인한다. 외부 웹 스크래핑을 건너뛸 때 쓴다. */
 export function isSlapMessageUrl(url?: string | null): boolean {
   if (!url) return false;

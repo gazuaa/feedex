@@ -5,6 +5,7 @@ import {
   slapChannelFeedUrl,
   slapChannelHtmlUrl,
   slapMessageUrl,
+  slapWebsiteTitle,
   type SlapChannelFeedData,
   type SlapMessageInfo,
 } from '../shared/slapFeed';
@@ -174,14 +175,17 @@ function messagePublishedIso(ts: string): string {
   return new Date().toISOString();
 }
 
-/**
- * 목록 제목·요약에 생 주소가 그대로 나오지 않게, 주소를 링크 미리보기 제목으로 바꾸고 없으면 사이트 이름만 남긴다.
- */
+function previewTitle(preview: SlapMessageInfo['previews'][number]): string {
+  return slapWebsiteTitle(preview.url) || preview.title?.trim() || '';
+}
+
+/** 목록 제목·요약의 생 주소를 미리보기 제목이나 사이트 이름으로 줄인다. */
 function readableLinks(text: string, previews: SlapMessageInfo['previews']): string {
   const titles = new Map<string, string>();
   for (const preview of previews) {
     const href = safeHttpUrl(preview.url);
-    if (href && preview.title?.trim()) titles.set(href.replace(/\/$/, ''), preview.title.trim());
+    const title = previewTitle(preview);
+    if (href && title) titles.set(href.replace(/\/$/, ''), title);
   }
   return text.replace(/https?:\/\/[^\s<>]+/g, (raw) => {
     const href = safeHttpUrl(raw.replace(/[),.!?]+$/, ''));
@@ -199,9 +203,10 @@ function readableLinks(text: string, previews: SlapMessageInfo['previews']): str
 function messageTitle(msg: SlapMessageInfo): string {
   const trimmed = (msg.body || '').trim();
   const isBareUrl = /^<?https?:\/\/[^\s<>]+>?$/i.test(trimmed);
+  const firstPreviewTitle = msg.previews[0] ? previewTitle(msg.previews[0]) : '';
   let headline = '';
-  if (isBareUrl && msg.previews[0]?.title) {
-    headline = msg.previews[0].title.trim();
+  if (isBareUrl && firstPreviewTitle) {
+    headline = firstPreviewTitle;
   } else {
     headline = trimmed
       .split(/\r?\n/)
@@ -209,7 +214,7 @@ function messageTitle(msg: SlapMessageInfo): string {
       .find(Boolean) || '';
   }
   if (!headline) {
-    headline = msg.previews[0]?.title || msg.files[0]?.name || t('Slap 메시지', 'Slap message');
+    headline = firstPreviewTitle || msg.files[0]?.name || t('Slap 메시지', 'Slap message');
   }
   const prefixed = msg.threadTs ? `↳ ${headline}` : headline;
   return prefixed.length > 120 ? `${prefixed.slice(0, 119)}…` : prefixed;
@@ -310,8 +315,8 @@ export function slapChannelToParsedFeed(
       if (!href) continue;
       const previewImg = preview.image && /^https:\/\//i.test(preview.image) ? safeHttpUrl(preview.image) : null;
       if (previewImg && !firstPreviewThumb) firstPreviewThumb = previewImg;
-      const site = preview.site ? `<div class="feedex-slap-preview-site">${escapeHtml(preview.site)}</div>` : '';
-      const heading = preview.title ? escapeHtml(preview.title) : escapeHtml(href);
+      const site = preview.site && !slapWebsiteTitle(href) ? `<div class="feedex-slap-preview-site">${escapeHtml(preview.site)}</div>` : '';
+      const heading = escapeHtml(previewTitle(preview) || href);
       const desc = preview.description ? `<p class="feedex-slap-preview-desc">${escapeHtml(preview.description)}</p>` : '';
       const imgTag = previewImg ? `<div class="feedex-slap-preview-media"><img src="${escapeHtml(previewImg)}" alt="" loading="lazy" /></div>` : '';
       parts.push(`<div class="feedex-slap-preview">${imgTag}<div class="feedex-slap-preview-body">${site}<a class="feedex-slap-preview-title" href="${escapeHtml(href)}">${heading}</a>${desc}</div></div>`);

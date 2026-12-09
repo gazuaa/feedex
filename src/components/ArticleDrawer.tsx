@@ -49,7 +49,7 @@ import { htmlToText, openInDeepL } from '../client/deeplWeb';
 import { TextSizeControl } from './ReadingSettings';
 import { useOutsideDismiss } from '../client/outsideDismiss';
 import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebPage';
-import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
+import { isSlapMessageUrl, slapSharedUrl, slapWebsiteTitle } from '../shared/slapFeed';
 import { readerPageKind } from '../shared/readerPageKind';
 import { extractSlapThreadLabel, upgradeSlapMarkup } from '../client/slapMarkup';
 import { SlapLogo } from './SlapLogo';
@@ -119,18 +119,18 @@ function loadWebZoom(account: string, feed: string): number {
 }
 
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
-function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false, slapInlineUrl, slapInlineText }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean; slapInlineUrl?: string | null; slapInlineText?: string }) {
+function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false, slapInlineUrl, slapInlineText, slapWebsiteUrl }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean; slapInlineUrl?: string | null; slapInlineText?: string; slapWebsiteUrl?: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ref.current) return;
     // 저장된 예전 본문도 검사한 노드만 붙인다. 외부 HTML 문자열을 화면에서 다시 해석하지 않는다.
     const content = sanitizeReaderMarkup(html, base, xThread, slapFeed);
     ref.current.replaceChildren(...(content ? [content] : []));
-    if (slapFeed) upgradeSlapMarkup(ref.current, slapInlineUrl, slapInlineText);
+    if (slapFeed) upgradeSlapMarkup(ref.current, slapInlineUrl, slapInlineText, slapWebsiteUrl);
     if (title) dropArticleChrome(ref.current, [titleKey(title)]);
     wrapArticleTables(ref.current, articleTableLabel());
     return bindArticleImages(ref.current, base);
-  }, [html, base, title, xThread, slapFeed, slapInlineUrl, slapInlineText]);
+  }, [html, base, title, xThread, slapFeed, slapInlineUrl, slapInlineText, slapWebsiteUrl]);
   return <div ref={ref} style={style} className={className} onClick={(event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element;
@@ -361,7 +361,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     : viewMode;
   // 기사로 확인한 링크만 Slap 메시지 아래에 펼친다.
   const slapArticleTarget = mode === 'feed' && !xPost ? slapSourceUrl : null;
-  const slapPageKind = slapArticleTarget ? readerPageKind(article?.full_content_html, slapArticleTarget) : null;
+  const knownSlapWebsite = slapArticleTarget ? slapWebsiteTitle(slapArticleTarget) : null;
+  const slapPageKind = knownSlapWebsite ? 'site' : slapArticleTarget ? readerPageKind(article?.full_content_html, slapArticleTarget) : null;
   const slapInlineOriginal = slapPageKind === 'article';
   // X 글을 공유한 Slap 메시지는 X 대화 사본을 메시지 아래에 붙인다.
   const slapInlineX = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && xPost;
@@ -1692,6 +1693,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               slapFeed={slapBodyStyled}
               slapInlineUrl={slapInlineOriginal || slapInlineX ? slapSourceUrl : null}
               slapInlineText={slapInlineX && slapXThread?.articleId === article.id ? slapXThread.mainText : undefined}
+              slapWebsiteUrl={slapPageKind === 'site' ? slapSourceUrl : null}
               base={article.url}
               title={showingXTranslation ? undefined : showTranslation ? translation!.title : showingReader ? article.title : undefined}
               style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}

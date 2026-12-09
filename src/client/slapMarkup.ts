@@ -1,4 +1,4 @@
-import { SLAP_ORIGIN } from '../shared/slapFeed';
+import { SLAP_ORIGIN, slapWebsiteTitle } from '../shared/slapFeed';
 import { t } from '../shared/i18n';
 
 function normalizeHref(raw: string | null | undefined): string | null {
@@ -27,8 +27,9 @@ function isBareAnchor(anchor: Element): boolean {
  *   `inlineUrl` 카드는 원문 본문이 메시지 아래에 붙어 있으므로 아래로 내려가라고 안내한다.
  *   `inlineText`는 아래에 붙인 X 원글 본문이다. 받았으면 그 카드와, 원글을 옮겨 적은 메시지 글을 지운다.
  */
-export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null, inlineText?: string): void {
+export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null, inlineText?: string, websiteUrl?: string | null): void {
   const doc = root.ownerDocument;
+  const confirmedWebsite = normalizeHref(websiteUrl);
 
   // 1) 첫 요소가 링크 카드가 아닌 일반 blockquote면 스레드 원글 배너로 바꾼다.
   const first = root.firstElementChild;
@@ -93,9 +94,9 @@ export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null, 
 
       upgraded.appendChild(body);
       card.replaceWith(upgraded);
-      annotatePreviewCard(doc, upgraded, isExternal ? href : null, inlineUrl);
+      annotatePreviewCard(doc, upgraded, isExternal ? href : null, inlineUrl, confirmedWebsite);
     } else {
-      annotatePreviewCard(doc, card as HTMLElement, isExternal ? href : null, inlineUrl);
+      annotatePreviewCard(doc, card as HTMLElement, isExternal ? href : null, inlineUrl, confirmedWebsite);
     }
   }
 
@@ -192,17 +193,24 @@ function comparable(text: string | null | undefined): string {
   return (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-function annotatePreviewCard(doc: Document, card: HTMLElement, href: string | null, inlineUrl?: string | null): void {
+function annotatePreviewCard(doc: Document, card: HTMLElement, href: string | null, inlineUrl?: string | null, confirmedWebsite?: string | null): void {
   if (!href) return;
   const inline = Boolean(inlineUrl && href.replace(/\/$/, '') === inlineUrl.replace(/\/$/, ''));
   card.setAttribute('data-slap-card-url', href);
+  const websiteTitle = inline ? null : slapWebsiteTitle(href, href === confirmedWebsite);
+  const title = card.querySelector('.feedex-slap-preview-title');
+  if (websiteTitle && title) {
+    title.textContent = websiteTitle;
+    card.querySelector('.feedex-slap-preview-site')?.remove();
+  }
   // 원문 본문이 바로 아래에 붙으면 카드 설명은 본문 첫머리와 겹치므로 뺀다.
   if (inline) card.querySelector('.feedex-slap-preview-desc')?.remove();
   const body = card.querySelector('.feedex-slap-preview-body') ?? card;
   if (!body.querySelector('.feedex-slap-preview-action')) {
     const action = doc.createElement('span');
     action.className = 'feedex-slap-preview-action';
-    action.textContent = inline ? `${t('아래에서 원문 읽기', 'Read it below')} ↓` : `${t('앱에서 원문 보기', 'Open in app')} →`;
+    action.textContent = inline ? `${t('아래에서 원문 읽기', 'Read it below')} ↓`
+      : websiteTitle ? `${t('사이트 열기', 'Open site')} →` : `${t('앱에서 원문 보기', 'Open in app')} →`;
     body.appendChild(action);
   }
 }
