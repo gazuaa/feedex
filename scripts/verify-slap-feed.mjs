@@ -634,7 +634,7 @@ try {
     // 공유 링크 없는 짧은 메시지에는 요약 단추를 두지 않는다.
     assert.doesNotMatch(drawerHtml, /aria-label="(?:요약|Summary)"/);
 
-    // 공유 기사 링크가 있는 Slap 메시지는 리더·웹 보기를 모두 열어 앱 안에서 원문을 읽을 수 있다.
+    // 공유 기사 링크가 있는 Slap 메시지는 메시지 아래에서 기사 본문을 읽고, 웹 보기로 사이트를 연다.
     const slapLinkDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: {
         ...slapArticle,
@@ -656,8 +656,11 @@ try {
       hasNext: false,
       isDark: true,
     }));
-    assert.match(slapLinkDrawer, /aria-label="(?:리더|Reader)"/);
+    // 공유 기사 본문은 메시지 아래에 바로 붙이므로 리더 단추는 두지 않고, 사이트 그대로 보는 웹만 둔다.
+    assert.doesNotMatch(slapLinkDrawer, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
     assert.match(slapLinkDrawer, /aria-label="(?:웹|Web)"/);
+    assert.match(slapLinkDrawer, /class="feedex-slap-original"/);
+    assert.match(slapLinkDrawer, /링크 원문|Linked article/);
     // Slap 메시지의 주 단추는 늘 Slap에서 보기이고, 공유 링크는 보조 단추 '링크 열기'로 연다.
     assert.doesNotMatch(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
     assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);

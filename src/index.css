@@ -1022,6 +1022,10 @@ html.dark .feedex-desktop-share-menu .feedex-share-tiles > :is(a, button):focus-
 html.dark .feedex-slap-context-back { color: #34d399; }
 
 .feedex-article-content.feedex-slap-feed { line-height: 1.7; }
+/* Slap 메시지가 공유한 기사 본문: 메시지와 선으로 나누고 작은 머리표로 어디 글인지 알린다. */
+.feedex-slap-original { padding-top: 1rem; border-top: 1px solid var(--feedex-border); }
+.feedex-slap-original-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 0.9rem; font-size: 12px; font-weight: 600; color: #059669; }
+html.dark .feedex-slap-original-head { color: #34d399; }
 .feedex-article-content.feedex-slap-feed .feedex-slap-thread,
 .feedex-article-content.feedex-slap-feed > blockquote:first-child:not(.feedex-slap-preview) {
   display: flex;

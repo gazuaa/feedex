@@ -118,18 +118,18 @@ function loadWebZoom(account: string, feed: string): number {
 }
 
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
-function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean }) {
+function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false, slapInlineUrl }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean; slapInlineUrl?: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ref.current) return;
     // 저장된 예전 본문도 검사한 노드만 붙인다. 외부 HTML 문자열을 화면에서 다시 해석하지 않는다.
     const content = sanitizeReaderMarkup(html, base, xThread, slapFeed);
     ref.current.replaceChildren(...(content ? [content] : []));
-    if (slapFeed) upgradeSlapMarkup(ref.current);
+    if (slapFeed) upgradeSlapMarkup(ref.current, slapInlineUrl);
     if (title) dropArticleChrome(ref.current, [titleKey(title)]);
     wrapArticleTables(ref.current, articleTableLabel());
     return bindArticleImages(ref.current, base);
-  }, [html, base, title, xThread, slapFeed]);
+  }, [html, base, title, xThread, slapFeed, slapInlineUrl]);
   return <div ref={ref} style={style} className={className} onClick={(event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element;
@@ -338,6 +338,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
         ? 'web'
         : slapChosen
     : viewMode;
+  // 일반 기사 링크를 공유한 Slap 메시지는 메시지 아래에 링크 원문 본문을 바로 붙여 보여 준다(X 글은 카드·웹 보기로 본다).
+  const slapInlineOriginal = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && !xPost;
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -605,9 +607,9 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     }
   };
 
-  // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다.
+  // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다. Slap 메시지 아래 링크 원문도 같은 본문을 쓴다.
   useEffect(() => {
-    if (!article || mode !== 'reader' || article.full_content_html || readerFailedFor === article.id) return;
+    if (!article || (mode !== 'reader' && !slapInlineOriginal) || article.full_content_html || readerFailedFor === article.id) return;
     let mounted = true;
     const revision = displayedRefresh.current.reader;
     const active = () => mounted && revision === displayedRefresh.current.reader;
@@ -623,7 +625,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       .catch(() => { if (active()) setReaderFailedFor(article.id); })
       .finally(() => { if (active()) setScrapingReader(false); });
     return () => { mounted = false; setScrapingReader(false); };
-  }, [article?.id, article?.body_deferred, mode, readerRetry]);
+  }, [article?.id, article?.body_deferred, mode, slapInlineOriginal, readerRetry]);
 
   // 사이트를 바로 보여 준다. 캐시된 사본은 서버 확인 없이 그린다.
   // 원문을 프레임에 넣어도 되는지 알기 전에는 띄우지 않는다. 막는 사이트는 브라우저가 앱이 알아챌 수 없는
@@ -943,7 +945,9 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     if (!slapPost) return false;
     const clean = (value: string) => value.replace(/\/$/, '');
     if (slapSourceUrl && (clean(href) === clean(slapSourceUrl) || href === slapSourceUrl)) {
-      chooseViewMode(xPost ? 'web' : 'reader');
+      const original = slapInlineOriginal ? bodyRef.current?.querySelector('.feedex-slap-original') : null;
+      if (original) original.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else chooseViewMode('web');
       return true;
     }
     if (isXStatusUrl(href) && onOpenXPost) {
@@ -969,12 +973,11 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       </button>
     </div>
   ) : null;
+  // Slap 메시지는 피드(메시지와 링크 원문)와 웹(사이트 그대로)만 둔다. 리더는 메시지 아래 원문과 겹친다.
   const allowedViewModes = slapPost
     ? !slapSourceUrl
       ? VIEW_MODES.filter((item) => item.id === 'feed')
-      : xPost
-        ? VIEW_MODES.filter((item) => item.id !== 'reader')
-        : VIEW_MODES
+      : VIEW_MODES.filter((item) => item.id !== 'reader')
     : VIEW_MODES;
 
 
@@ -1628,6 +1631,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               onOpenSharedUrl={slapFeedActive ? openSlapSharedInApp : undefined}
               xThread={showingXTranslation}
               slapFeed={slapBodyStyled}
+              slapInlineUrl={slapInlineOriginal ? slapSourceUrl : null}
               base={article.url}
               title={showingXTranslation ? undefined : showTranslation ? translation!.title : showingReader ? article.title : undefined}
               style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
@@ -1635,6 +1639,37 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 isDark ? 'text-slate-200' : 'text-slate-800'
               }`}
             />
+          )}
+
+          {/* Slap 메시지가 공유한 기사 본문. 메시지 바로 아래에 이어 읽게 한다. */}
+          {slapInlineOriginal && slapSourceUrl && !bodyless && (
+            <section aria-label={t('링크 원문', 'Linked article')} className="feedex-slap-original">
+              <div className="feedex-slap-original-head">
+                <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="shrink-0">{t('링크 원문', 'Linked article')}</span>
+                <span className="truncate text-slate-400">· {siteHost(slapSourceUrl)}</span>
+              </div>
+              {article.full_content_html ? (
+                <ArticleBody
+                  html={article.full_content_html}
+                  base={slapSourceUrl}
+                  title={article.title.replace(/^↳\s*/, '')}
+                  style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
+                  className={`feedex-article-content ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
+                />
+              ) : readerFailedFor === article.id ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+                  <span>{t('원문 본문을 불러오지 못했어요.', 'Could not load the linked article.')}</span>
+                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => { setReaderFailedFor(null); setReaderRetry((value) => value + 1); }}>{t('다시 시도', 'Try again')}</button>
+                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => chooseViewMode('web')}>{t('웹으로 보기', 'View on web')}</button>
+                </div>
+              ) : (
+                <div role="status" className="flex items-center gap-2 text-sm text-slate-400">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{t('원문 본문을 불러오는 중…', 'Loading the linked article…')}</span>
+                </div>
+              )}
+            </section>
           )}
 
           {/* 아래쪽 원문 기사 안내 */}
@@ -1655,10 +1690,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              {slapPost && mode === 'feed' && slapSourceUrl && !hasSlapPreviewCard && (
+              {slapPost && mode === 'feed' && slapSourceUrl && xPost && !hasSlapPreviewCard && (
                 <button
                   type="button"
-                  onClick={() => chooseViewMode(xPost ? 'web' : 'reader')}
+                  onClick={() => chooseViewMode('web')}
                   className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                     isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
                   }`}
