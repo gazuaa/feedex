@@ -133,6 +133,39 @@ export function upgradeSlapMarkup(root: HTMLElement): void {
       if (head.length >= 20 && bodyText.includes(head)) desc.remove();
     }
   }
+
+  // 5) 본문의 생 주소 링크와 스레드 원글 속 주소는 사이트·경로만 짧게 보여 준다. 누르면 원래 주소로 간다.
+  for (const anchor of Array.from(root.querySelectorAll('a[href]'))) {
+    if (anchor.closest('.feedex-slap-preview') || !isBareAnchor(anchor)) continue;
+    const href = normalizeHref(anchor.getAttribute('href'));
+    if (!href) continue;
+    anchor.setAttribute('title', href);
+    anchor.textContent = shortUrl(href);
+  }
+  const thread = root.querySelector('.feedex-slap-thread');
+  if (thread) {
+    const walker = doc.createTreeWalker(thread, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent || '';
+      if (/https?:\/\//.test(text)) {
+        node.textContent = text.replace(/https?:\/\/[^\s<>]+/g, (raw) => {
+          const href = normalizeHref(raw.replace(/[),.!?]+$/, ''));
+          return href ? shortUrl(href, 32) : raw;
+        });
+      }
+    }
+  }
+}
+
+/** 생 주소를 `squads.so/path`처럼 짧게 줄인다. 너무 길면 뒤를 말줄임으로 자른다. */
+function shortUrl(href: string, max = 48): string {
+  try {
+    const url = new URL(href);
+    const text = `${url.hostname.replace(/^www\./, '')}${url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '')}${url.search}`;
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  } catch {
+    return href;
+  }
 }
 
 /** 겹침을 비교할 수 있게 공백을 고른 소문자 글로 만든다. */
@@ -168,6 +201,10 @@ export function extractSlapThreadLabel(contentHtml?: string | null): string | nu
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, ' ')
+    .replace(/https?:\/\/[^\s<>]+/g, (raw) => {
+      const href = normalizeHref(raw.replace(/[),.!?]+$/, ''));
+      return href ? shortUrl(href, 32) : raw;
+    })
     .trim();
   if (!plain) return null;
   return plain.length > 52 ? `${plain.slice(0, 51)}…` : plain;

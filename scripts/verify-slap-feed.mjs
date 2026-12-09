@@ -663,7 +663,7 @@ try {
     assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);
     assert.match(slapLinkDrawer, /href="https:\/\/example\.test\/release"[^>]*>(?:<span>)?(?:링크 열기|Open link)/);
 
-    // 공유 기사 링크를 리더 보기 모드로 열면 상단 Slap 컨텍스트 바와 되돌아가기 버튼이 보인다.
+    // 공유 기사 링크가 있는 메시지를 채널 보기 설정이 리더인 상태로 연다.
     const slapReaderContextHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: {
         ...slapArticle,
@@ -685,9 +685,10 @@ try {
       hasNext: false,
       isDark: true,
     }));
-    assert.match(slapReaderContextHtml, /feedex-slap-context-bar/);
-    assert.match(slapReaderContextHtml, /Slap 메시지 보기|Back to Slap message/);
-    assert.match(slapReaderContextHtml, /Bob: 오늘 배포 일정 공유 부탁드립니다/);
+    // 채널 보기 설정이 리더여도 Slap 메시지는 늘 메시지로 먼저 연다. 링크 보기는 메시지 안에서 따로 고른다.
+    assert.doesNotMatch(slapReaderContextHtml, /feedex-slap-context-bar/);
+    assert.match(slapReaderContextHtml, /class="feedex-slap-head"/);
+    assert.match(slapReaderContextHtml, /aria-label="(?:피드|Feed)"[^>]*aria-checked="true"/);
 
     // X 글이 텍스트 링크로만 공유된(미리보기 카드 없는) Slap 메시지는 하단에 앱 내 X 보기 버튼을 유지한다.
     const slapXDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {

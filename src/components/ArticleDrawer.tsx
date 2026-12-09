@@ -117,25 +117,6 @@ function loadWebZoom(account: string, feed: string): number {
   }
 }
 
-/** Slap 채팅 메시지 첫 줄이 본문에 그대로 이어질 때는 큰 기사 제목을 중복으로 그리지 않는다. */
-function slapFeedHasDuplicateTitle(article: ArticleItem, html: string): boolean {
-  const raw = article.title.replace(/^↳\s*/, '').replace(/…$/, '').trim();
-  if (!raw || raw.length < 4) return false;
-  const withoutThread = html
-    .replace(/<div\b[^>]*class="[^"]*\bfeedex-slap-thread\b[^"]*"[^>]*>[\s\S]*?<\/div>/i, '')
-    .replace(/^\s*<blockquote>[\s\S]*?<\/blockquote>/i, '');
-  const plain = withoutThread
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-  return Boolean(plain) && plain.startsWith(raw);
-}
-
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
 function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -346,13 +327,16 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const slapSourceUrl = slapPost ? slapSharedUrl(article?.content_html) : null;
   const effectiveUrl = slapSourceUrl || article?.url || '';
   const xPost = Boolean(effectiveUrl && isXStatusUrl(effectiveUrl));
-  // Slap 메시지는 공유 링크가 없을 때 피드 보기만 쓰고, X 글 링크가 있으면 피드·웹(X 사본), 일반 링크면 피드·리더·웹을 모두 쓴다.
+  // Slap 메시지는 채널 보기 설정과 상관없이 늘 메시지(피드 보기)로 연다. 공유 링크를 리더·웹으로 보는 것은
+  // 그 메시지에서만 잠깐 바꾸고 채널 설정으로 남기지 않는다. X 글 링크는 리더 대신 웹(X 사본)으로 본다.
+  const [slapView, setSlapView] = useState<{ articleId: string; mode: ViewMode } | null>(null);
+  const slapChosen: ViewMode = slapView && slapView.articleId === article?.id ? slapView.mode : 'feed';
   const mode: ViewMode = slapPost
     ? !slapSourceUrl
       ? 'feed'
-      : xPost && viewMode === 'reader'
+      : xPost && slapChosen === 'reader'
         ? 'web'
-        : viewMode
+        : slapChosen
     : viewMode;
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
@@ -817,7 +801,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
 
   const chooseViewMode = (mode: ViewMode) => {
     if (mode === 'reader') { setReaderFailedFor(null); setReaderRetry((value) => value + 1); }
-    onChangeViewMode(mode);
+    if (slapPost) setSlapView({ articleId: article.id, mode });
+    else onChangeViewMode(mode);
   };
 
   const showingReader = mode === 'reader' && Boolean(article.full_content_html);
@@ -945,7 +930,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       : article.content_html || `<p>${article.summary || article.title}</p>`;
   const slapReply = slapPost && article.title.startsWith('↳ ');
   const slapFeedActive = slapPost && mode === 'feed' && !showingXTranslation;
-  const hideSlapTitle = slapFeedActive && !showTranslation && slapFeedHasDuplicateTitle(article, activeHtml);
   // 리더 본문을 받는 중이거나 받지 못해 메시지 본문을 대신 보여 줄 때도 Slap 꾸밈을 그대로 쓴다.
   const slapBodyStyled = slapPost && !showingXTranslation && !showTranslation && (mode === 'feed' || (mode === 'reader' && !showingReader));
   // 공유 링크 없는 짧은 Slap 메시지는 요약할 거리가 없으므로 요약 단추를 숨긴다. 이미 만든 요약은 계속 열 수 있다.
@@ -1483,7 +1467,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           {slapContextBar}
           {translationFeedback}
           {article.body_deferred && <div role="status" className="flex items-center gap-2 text-sm text-slate-400">{article.body_load_error ? <><span>{t('본문을 가져오지 못했습니다.', 'Could not load the text.')}</span><button className="text-emerald-500" onClick={() => onUpdateArticleFields(article.id, { body_load_error: false })}>{t('다시 시도', 'Try again')}</button></> : <><Loader2 size={16} className="animate-spin" /><span>{t('본문 불러오는 중…', 'Loading text…')}</span></>}</div>}
-          {/* 글 정보 머리글. Slap 메시지는 대화처럼 보낸 사람을 먼저 보여 준다. */}
+          {/* 글 정보 머리글. Slap 메시지는 대화처럼 보낸 사람을 먼저 보여 준다. 제목은 메시지 첫 줄을 딴 것이라 따로 쓰지 않는다. */}
           {slapFeedActive ? (
             <div className="feedex-slap-head">
               <div className="flex items-center gap-3 min-w-0">
@@ -1507,11 +1491,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                   </div>
                 </div>
               </div>
-              {!hideSlapTitle && (
-                <h1 className={`mt-3 text-xl sm:text-2xl font-bold leading-snug tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  {(showTranslation ? translation!.title : article.title).replace(/^↳\s*/, '')}
-                </h1>
-              )}
             </div>
           ) : (
           <div className="space-y-3 border-b pb-6 border-slate-800/60">
@@ -1559,7 +1538,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                 isDark ? 'text-white' : 'text-slate-900'
               }`}
             >
-              {showTranslation ? translation!.title : article.title}
+              {showTranslation ? translation!.title : slapPost ? article.title.replace(/^↳\s*/, '') : article.title}
             </h1>}
           </div>
           )}
@@ -1575,8 +1554,9 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           {/* Cloudflare Workers AI 요약 카드 */}
           {aiOpen && (currentAiSummary || summarizing || summaryError) && <AiSummaryCard isDark={isDark} summarizing={summarizing} summary={currentAiSummary} error={summaryError} onRegenerate={() => handleSummarizeAI(true)} onClose={toggleAiSummary} loadingLabel={xPost ? t('X 대화를 요약하는 중…', 'Summarizing the X conversation…') : undefined} />}
 
-          {/* 대표 썸네일 이미지 (contentHtml에 이미 들어 있지 않을 때). X 대화 번역은 작성자 줄과 사진을 본문에 함께 보여 주므로 넣지 않는다. */}
-          {article.thumbnail_url && !showingXTranslation &&
+          {/* 대표 썸네일 이미지 (contentHtml에 이미 들어 있지 않을 때). X 대화 번역은 작성자 줄과 사진을 본문에 함께 보여 주므로 넣지 않는다.
+              Slap 메시지는 메시지에 든 사진·카드만 보여 주고, 목록용 대표 그림을 위에 크게 얹지 않는다. */}
+          {article.thumbnail_url && !showingXTranslation && !slapFeedActive &&
             !bodyShowsImage(activeHtml, article.thumbnail_url) && (
               <div className="rounded-2xl overflow-hidden border border-slate-800/60">
                 <img
