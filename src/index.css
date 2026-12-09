@@ -63,7 +63,7 @@ html.dark .feedex-feed-list .feedex-x-post:is([data-x-variant="row"], [data-x-va
 .feedex-block-chip { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .feedex-block-icon { display: inline-flex; flex-shrink: 0; align-items: flex-start; }
 /* 방패 오른쪽 위에 겹치는 숨긴 글 수 배지. 자리를 차지해서 숫자가 길어도 옆 글자를 가리지 않는다. */
-.feedex-block-badge { position: relative; top: -6px; margin-left: -6px; margin-right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: #f43f5e; color: #fff; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1.5px var(--feedex-panel); }
+.feedex-block-badge { position: relative; top: -5px; margin-left: -5px; margin-right: 2px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: #f43f5e; color: #fff; font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1.5px var(--feedex-panel); }
 .feedex-block-chip[data-pressing] { transform: scale(0.96); transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .feedex-block-empty button { color: #059669; cursor: pointer; font-weight: 600; }
 html.dark .feedex-block-bar .feedex-filter-chip:is([data-active], [aria-pressed="true"]), html.dark .feedex-filter-chip:is([data-active], [aria-pressed="true"]) .feedex-filter-count { color: #34d399; }
