@@ -95,9 +95,12 @@ const SYNC_RETRY_DELAYS = [2_000, 6_000, 20_000];
 function BlockedArticlesChip({ blockedCount, onManage }: { blockedCount: number; onManage: () => void }) {
   return (
     <button type="button" className="feedex-filter-chip feedex-block-chip" onClick={onManage} title={t('차단 규칙을 보고 바꿔요', 'View and edit block rules')}>
-      <ShieldBan size={15} aria-hidden="true" />
+      {/* 숨긴 글 수는 알림 배지처럼 방패 오른쪽 위에 붙인다. */}
+      <span className="feedex-block-icon">
+        <ShieldBan size={15} aria-hidden="true" />
+        <span className="feedex-block-badge" aria-label={t(`${blockedCount}개 숨김`, `${blockedCount} hidden`)}>{blockedCount > 99 ? '99+' : blockedCount}</span>
+      </span>
       <span>{t('차단 규칙', 'Block rules')}</span>
-      <span className="feedex-filter-count" aria-label={t(`${blockedCount}개 숨김`, `${blockedCount} hidden`)}>{blockedCount}</span>
     </button>
   );
 }
