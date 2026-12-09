@@ -234,7 +234,7 @@ namespace FeedEx
             if (previous != null) core.RemoveScriptToExecuteOnDocumentCreated(previous);
             var origin = Json.Serialize(AppLinks.Origin(home));
             bootScript = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap', 'reloadArticle']; window.feedexAppVersion = " + Json.Serialize(AppVersion()) + "; window.feedexAppScale = " + ScaleText() + "; })();");
+                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap', 'reloadArticle', 'articleText']; window.feedexAppVersion = " + Json.Serialize(AppVersion()) + "; window.feedexAppScale = " + ScaleText() + "; })();");
         }
 
         // 앱 버전(예: 1.7). 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
@@ -270,6 +270,7 @@ namespace FeedEx
             switch (Json.Text(body, "type"))
             {
                 case "article": Place(body); break;
+                case "articleText": _ = SendArticleText(body); break;
                 case "signIn": StartSignIn(); break;
                 case "checkForUpdates": _ = Updates.Check(updates, false); break;
                 case "language":
@@ -329,6 +330,39 @@ namespace FeedEx
         // 원문 화면
 
         /// <summary>웹 보기 자리에 원문 화면을 놓는다. 새 글은 다 불러오거나 4초가 지난 뒤에 보여 준다.</summary>
+        /// <summary>원문 화면에서 기사 본문으로 보이는 글자를 고른다. 본문 영역을 못 찾으면 화면 전체 글자를 쓴다.</summary>
+        const string ArticleTextScript = @"(() => {
+  const read = (node) => (node && node.innerText || '').trim();
+  const longest = (selector) => [...document.querySelectorAll(selector)].map(read).filter((text) => text.length > 200).sort((a, b) => b.length - a.length)[0];
+  const text = longest('[itemprop=""articleBody""], #articletxt, .article-body, .article_body, .article_view, .article-content, .entry-content, .post-content')
+    || longest('article, main') || read(document.body);
+  return text.replace(/\n{3,}/g, '\n\n').slice(0, 40000);
+})()";
+
+        /// <summary>
+        /// 요약에 쓰도록 원문 화면의 본문 글자를 feedex 화면에 돌려준다. 지금 띄운 글이고 같은 사이트에 머물러 있을 때만 읽는다.
+        /// </summary>
+        async Task SendArticleText(Dictionary<string, object> body)
+        {
+            var id = Json.Text(body, "id");
+            if (string.IsNullOrEmpty(id) || id.Length > 64) return;
+            var url = AppLinks.WebAddress(Json.Text(body, "url"));
+            var text = "";
+            try
+            {
+                if (url != null && url == shownArticle && articleReady && Uri.TryCreate(article.CoreWebView2.Source, UriKind.Absolute, out var current) && SiteHost(current) == SiteHost(url))
+                    text = Json.Parse(await article.CoreWebView2.ExecuteScriptAsync(ArticleTextScript)) as string ?? "";
+            }
+            catch (Exception) { text = ""; }
+            _ = app.CoreWebView2?.ExecuteScriptAsync("window.feedexArticleText && window.feedexArticleText(" + Json.Serialize(id) + ", " + Json.Serialize(text) + ")");
+        }
+
+        static string SiteHost(Uri url)
+        {
+            var host = url.Host.ToLowerInvariant();
+            return host.StartsWith("www.", StringComparison.Ordinal) ? host.Substring(4) : host;
+        }
+
         void Place(Dictionary<string, object> body)
         {
             var url = AppLinks.WebAddress(Json.Text(body, "url"));

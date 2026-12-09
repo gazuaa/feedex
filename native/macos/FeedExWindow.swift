@@ -36,6 +36,17 @@ func sameOrigin(_ url: URL?, _ other: URL) -> Bool {
 }
 
 /// 다른 앱이나 화면에서 열어도 되는 주소. 웹 주소만 받는다.
+/// 원문 화면에서 기사 본문으로 보이는 글자를 고른다. 본문 영역을 못 찾으면 화면 전체 글자를 쓴다.
+let articleTextScript = """
+(() => {
+  const read = (node) => (node && node.innerText || '').trim();
+  const longest = (selector) => [...document.querySelectorAll(selector)].map(read).filter((text) => text.length > 200).sort((a, b) => b.length - a.length)[0];
+  const text = longest('[itemprop="articleBody"], #articletxt, .article-body, .article_body, .article_view, .article-content, .entry-content, .post-content')
+    || longest('article, main') || read(document.body);
+  return text.replace(/\\n{3,}/g, '\\n\\n').slice(0, 40000);
+})()
+"""
+
 func webAddress(_ text: String) -> URL? {
     guard text.utf8.count <= 8192, let url = URL(string: text), let host = url.host, !host.isEmpty,
           url.user == nil, url.password == nil, url.scheme == "https" || url.scheme == "http" else { return nil }
@@ -243,7 +254,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         // 앱이 지원하는 기능도 함께 알린다. 화면은 이 표시가 있을 때만 새 메시지(openSlap)를 보낸다.
         // 앱 버전도 알린다. 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").filter { $0.isNumber || $0 == "." }
-        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap', 'reloadArticle']; window.feedexAppVersion = '\(version)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap', 'reloadArticle', 'articleText']; window.feedexAppVersion = '\(version)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func changeAppScale(_ action: String) {
@@ -283,6 +294,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         debug?.log(body)
         switch type {
         case "article": place(body)
+        case "articleText": sendArticleText(body)
         case "signIn": startSignIn()
         case "checkForUpdates": onCheckForUpdates?()
         case "language":
@@ -353,6 +365,26 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         wantsArticle = !((body["hidden"] as? Bool) ?? false)
         updateArticle()
         if refit && articleReady { fit() }
+    }
+
+    /// 요약에 쓰도록 원문 화면의 본문 글자를 feedex 화면에 돌려준다.
+    /// 지금 띄운 글이고 같은 사이트에 머물러 있을 때만 읽는다. 사이트 스크립트가 바꾸지 못하게 따로 떨어진 영역에서 읽는다.
+    private func sendArticleText(_ body: [String: Any]) {
+        guard let id = body["id"] as? String, id.count <= 64 else { return }
+        let reply: (String) -> Void = { [weak self] text in
+            self?.app.callAsyncJavaScript("window.feedexArticleText && window.feedexArticleText(id, text)",
+                                          arguments: ["id": id, "text": text], in: nil, in: .page, completionHandler: nil)
+        }
+        guard let text = body["url"] as? String, let url = webAddress(text), url == shownArticle, articleReady,
+              siteHost(article.url) == siteHost(url) else { reply(""); return }
+        article.evaluateJavaScript(articleTextScript, in: nil, in: .defaultClient) { result in
+            if case .success(let value) = result, let text = value as? String { reply(text) } else { reply("") }
+        }
+    }
+
+    private func siteHost(_ url: URL?) -> String? {
+        guard let host = url?.host?.lowercased() else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     /// 폭이 고정된 사이트가 자리보다 넓으면 한눈에 들어오게 줄인다. 웹 보기의 프레임과 같은 방식이다.

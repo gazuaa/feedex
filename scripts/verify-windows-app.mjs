@@ -198,7 +198,9 @@ try {
   assert.match(popup, /core\.Settings\.IsWebMessageEnabled = false;/, 'publisher sign-in windows cannot message the app');
   assert.match(form, /window !== window\.top \|\| location\.origin !== " \+ origin \+ "\) return; window\.feedexWindowsApp = true;/, 'the app marker is only set in the FeedEx page');
   // Slap 공유: 이 컴퓨터에 web+slap 주소를 받는 앱(Chrome·Edge가 설치한 Slap)이 있을 때만 그것을 열고, 없으면 Slap 웹을 연다.
-  assert.match(form, /window\.feedexWindowsApp = true; window\.feedexAppFeatures = \['openSlap', 'reloadArticle'\];/, 'the app tells the page it can open Slap and reload the original view');
+  assert.match(form, /window\.feedexWindowsApp = true; window\.feedexAppFeatures = \['openSlap', 'reloadArticle', 'articleText'\];/, 'the app tells the page it can open Slap, reload the original view, and read its text');
+  assert.match(form, /case "articleText": _ = SendArticleText\(body\);/, 'the app answers article text requests');
+  assert.match(form, /url == shownArticle && articleReady && [^\n]*SiteHost\(current\) == SiteHost\(url\)/, 'the app only reads the article it placed, while it stays on that site');
   assert.match(form, /else if \(reload > 0 && reload != articleReload\)[\s\S]*?article\.CoreWebView2\.Reload\(\);/, 'the app reloads the original view on a new refresh mark');
   assert.match(form, /case "openSlap": OpenSlap\(Json\.Text\(body, "url"\), Json\.Text\(body, "fallback"\)\); break;/);
   assert.match(form, /var app = AppLinks\.SlapAddress\(url\);\s*if \(app != null && Shell\.HasProtocolHandler\("web\+slap"\)\) \{ Shell\.Open\(app\); return; \}\s*var web = AppLinks\.WebAddress\(fallback\);/, 'Windows does not show its app picker when Slap is not installed');

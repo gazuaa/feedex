@@ -1820,7 +1820,7 @@ app.delete('/api/translation/deepl', async (c) => {
 app.post('/api/articles/:id/summarize', async (c) => {
   c.header('Cache-Control', 'private, no-store');
   const user = c.get('user');
-  type SummaryRequest = { force?: boolean; phone?: boolean; xUrl?: unknown; xThread?: unknown };
+  type SummaryRequest = { force?: boolean; phone?: boolean; xUrl?: unknown; xThread?: unknown; pageText?: unknown };
   const body: SummaryRequest = await c.req.json<SummaryRequest>().catch(() => ({}));
   const language = lang();
   const article = await c.env.DB.prepare(
@@ -1888,8 +1888,12 @@ app.post('/api/articles/:id/summarize', async (c) => {
   }
   const full = await readerBodyForArticleTools(c.env, article, body.phone === true);
   const fullText = summaryText(full || '');
-  const source = fullText ? 'full' : 'feed';
-  const text = fullText || summaryText(article.content_html || '') || summaryText(article.summary || '');
+  // 맥·윈도우 앱이 로그인한 원문 화면에서 읽어 보낸 본문. 유료 기사처럼 서버가 앞부분만 받을 때 쓴다.
+  const pageText = typeof body.pageText === 'string'
+    ? body.pageText.slice(0, 60_000).split(/\n+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') : '';
+  const usePage = pageText.length >= 65 && (!fullText || pageText.length > fullText.length * 2);
+  const source = usePage || fullText ? 'full' : 'feed';
+  const text = (usePage ? pageText : fullText) || summaryText(article.content_html || '') || summaryText(article.summary || '');
   if (text.length < 65) {
     return c.json({ error: t('요약할 기사 본문을 충분히 가져오지 못했어요. 원문을 확인해 주세요.', "Could not load enough of the article to summarize it. Check the original.") }, 422);
   }

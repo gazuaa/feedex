@@ -16,7 +16,9 @@ export type NativeMessage =
   | { type: 'article'; url: string | null; rect?: NativeRect; zoom?: number; hidden?: boolean; reload?: number }
   | { type: 'openExternal'; url: string }
   // 설치한 Slap 앱을 전용 주소(url, web+slap:)로 연다. 이 컴퓨터에 받을 앱이 없으면 fallback(https)을 기본 브라우저로 연다.
-  | { type: 'openSlap'; url: string; fallback: string };
+  | { type: 'openSlap'; url: string; fallback: string }
+  // 원문 화면의 본문 글자를 요청한다. 앱은 window.feedexArticleText(id, text)로 답한다.
+  | { type: 'articleText'; id: string; url: string };
 interface NativeBridge { postMessage(message: NativeMessage): void }
 /** 윈도우 앱이 주고받는 통로. 보낼 때는 어느 통로인지(channel) 붙이고, 답은 message 이벤트로 받는다. */
 export interface WindowsWebView {
@@ -170,4 +172,20 @@ export function nativeUpdateAvailable(host: BridgeHost & { feedexAppVersion?: un
   const latest = LATEST_NATIVE_VERSION[platform];
   const current = nativeAppVersion(host);
   return current ? olderVersion(current, latest) : !olderVersion(latest, FIRST_REPORTING_VERSION[platform]);
+}
+
+const articleTextWaits = new Map<string, (text: string | null) => void>();
+/** 맥·윈도우 앱 원문 화면에 보이는 본문 글자를 받는다. 앱이 지원하지 않거나 답이 늦으면 null이다. */
+export function nativeArticleText(url: string, timeoutMs = 2_500): Promise<string | null> {
+  const bridge = nativeBridge();
+  if (!bridge || !nativeFeatures().includes('articleText')) return Promise.resolve(null);
+  const host = globalThis as { feedexArticleText?: (id: unknown, text: unknown) => void };
+  host.feedexArticleText ??= (id, text) => { if (typeof id === 'string') articleTextWaits.get(id)?.(typeof text === 'string' && text.trim() ? text : null); };
+  const id = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    function finish(text: string | null) { clearTimeout(timer); articleTextWaits.delete(id); resolve(text); }
+    articleTextWaits.set(id, finish);
+    bridge.postMessage({ type: 'articleText', id, url });
+  });
 }

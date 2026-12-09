@@ -59,7 +59,7 @@ import { useXPostFrame, useXReadingCarry, useYouTubeCopyFrame, type XQuoteHint }
 import { youtubeEmbedSrc } from '../shared/youtubeEmbed';
 import { bindArticleImages, bodyShowsImage } from '../client/articleImages';
 import { shownThumbnail } from '../client/thumbnails';
-import { inNativeApp, nativeBridge, nativeFeatures, useNativeArticle } from '../client/nativeApp';
+import { inNativeApp, nativeArticleText, nativeBridge, nativeFeatures, useNativeArticle } from '../client/nativeApp';
 import { t, locale } from '../shared/i18n';
 
 const VIEW_MODES = [
@@ -894,9 +894,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     try {
       const xThread = xPost && completeThread?.translationProof
         ? { html: completeThread.html, proof: completeThread.translationProof } : undefined;
+      // 앱 원문 화면이 떠 있으면 그 화면의 본문도 보낸다. 로그인해야 보이는 유료 기사도 요약할 수 있다.
+      const pageText = !xPost && nativeWeb && effectiveUrl ? await nativeArticleText(effectiveUrl) : null;
+      if (!current()) return;
       const res = await apiRequest<{ aiSummary: string }>(`/api/articles/${article.id}/summarize`, {
         method: 'POST',
-        body: JSON.stringify({ force, phone: isMobile, xThread }),
+        body: JSON.stringify({ force, phone: isMobile, xThread, ...(pageText ? { pageText } : {}) }),
         signal: controller.signal,
       });
       // 닫거나 다른 글로 이동한 뒤 도착한 응답은 화면과 새 요청 상태를 바꾸지 않는다.

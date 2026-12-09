@@ -185,7 +185,10 @@ try {
   assert.match(swift, /code\.range\(of: "\^sfeed_code_\[0-9a-f\]\{64\}\$", options: \.regularExpression\)/);
   assert.doesNotMatch(readFileSync('native/macos/Main.swift', 'utf8'), /signed-in/, 'links opened from elsewhere cannot sign the app in');
   // Slap 공유: 이 맥에 web+slap 주소를 받는 앱(Chrome·Edge가 설치한 Slap)이 있을 때만 그것을 열고, 없으면 Slap 웹을 연다.
-  assert.match(swift, /window\.feedexAppFeatures = \['openSlap', 'reloadArticle'\];/, 'the Mac app tells the page it can open Slap and reload the original view');
+  assert.match(swift, /window\.feedexAppFeatures = \['openSlap', 'reloadArticle', 'articleText'\];/, 'the Mac app tells the page it can open Slap, reload the original view, and read its text');
+  assert.match(swift, /case "articleText": sendArticleText\(body\)/, 'the Mac app answers article text requests');
+  assert.match(swift, /url == shownArticle, articleReady,\s*siteHost\(article\.url\) == siteHost\(url\)/, 'the Mac app only reads the article it placed, while it stays on that site');
+  assert.match(swift, /evaluateJavaScript\(articleTextScript, in: nil, in: \.defaultClient\)/, 'the Mac app reads the text in an isolated world');
   // '기사 새로고침'은 같은 주소에서 표시가 바뀔 때만 원문 화면을 다시 불러온다.
   assert.match(swift, /\} else if reload > 0, reload != articleReload \{[\s\S]*?articleLoad = article\.reload\(\)/, 'the Mac app reloads the original view on a new refresh mark');
   assert.deepEqual(articlePlacement(slot(700.2, 640), page(), 'https://a.test/', 1, 1765000000000).reload, 1765000000000, 'a refresh mark is sent with the placement');
