@@ -1,10 +1,14 @@
 const HIDDEN = new Set(['hidden', 'sr-only', 'screen-reader-text', 'visually-hidden']);
 
 /**
- * X 대화 번역 본문의 클래스. 우리 서버가 만든 X 대화 사본(xThread)의 구조라 사이트 클래스가 아니다.
- * 글·작성자 줄·인용 상자·사진을 구분해야 번역 화면에서 X처럼 그릴 수 있다(.feedex-x-translation 아래에서만 쓴다).
+ * X 대화 사본에서 글·작성자·인용·사진 구조를 살린다.
+ * 번역과 Slap 공유 글의 본문에 쓴다.
  */
-export const X_THREAD_CLASSES: ReadonlySet<string> = new Set(['post', 'main', 'before', 'after', 'reply', 'body', 'who', 'text', 'quote', 'quote-post', 'media', 'photo', 'video', 'card', 'replies', 'thread', 'link', 'parent-missing']);
+export const X_THREAD_CLASSES: ReadonlySet<string> = new Set([
+  'post', 'main', 'before', 'after', 'reply', 'body', 'who', 'text', 'quote', 'quote-post', 'media',
+  'photo', 'video', 'card', 'replies', 'thread', 'link', 'parent-missing',
+  'avatar', 'avatar-link', 'mini', 'replying', 'stats', 'x-article',
+]);
 
 /**
  * Slap 채널 메시지 본문의 클래스. 스레드 인용, 링크 미리보기 카드, 첨부 파일·답글 안내 스타일에 쓴다.

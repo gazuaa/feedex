@@ -11,7 +11,7 @@ window.document.addEventListener('load', event => {
 }, true);
 const values=new Map(), media={matches:false,addEventListener(){},removeEventListener(){}};
 window.matchMedia=()=>media;
-const globals={window,document:window.document,HTMLElement:window.HTMLElement,Element:window.Element,getComputedStyle:()=>({paddingRight:'0'}),ResizeObserver:class{observe(){}disconnect(){}},localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)},IS_REACT_ACT_ENVIRONMENT:true};
+const globals={window,document:window.document,DOMParser:window.DOMParser,HTMLElement:window.HTMLElement,Element:window.Element,getComputedStyle:()=>({paddingRight:'0'}),ResizeObserver:class{observe(){}disconnect(){}},localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)},IS_REACT_ACT_ENVIRONMENT:true};
 const originals=new Map(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
 for(const [key,value]of Object.entries(globals))Object.defineProperty(globalThis,key,{configurable:true,value});
 let root;
@@ -65,6 +65,35 @@ try{
   await act(async () => { finishOpening(thread('이전 본문')); });
   assert.ok(shows('<main>새 본문</main>'));
   assert.ok(!shows('<main>이전 본문</main>'));
+
+  // Slap의 피드 보기에서도 웹 사본의 줄바꿈과 글마다 붙는 작성자 사진을 살린다.
+  {
+    const shared = {
+      ...rows[0],
+      id: 'shared-in-slap',
+      url: 'https://slap.jyk.workers.dev/?team=test&open=channel#msg-1',
+      content_html: '<p><a href="https://x.com/test/status/1">공유한 X 글</a></p>',
+    };
+    const avatar = '<a class="avatar-link" aria-label="@test" href="https://x.com/test"><img class="avatar" src="https://pbs.twimg.com/profile_images/1/test.jpg" alt=""></a>';
+    const post = (kind, text) => `<article class="post ${kind}">${avatar}<div class="body"><p class="who"><b>테스트 작성자</b></p><div class="text">${text}</div></div></article>`;
+    const showSlapPost = async (replies) => {
+      const html = `<main>${post('main', '첫 문단\n\n두 번째 문단<br>다음 줄')}${replies}</main>`;
+      const resources = { async cachedWeb() { return { url: rows[0].url, thread: true, html }; } };
+      await act(async () => { root.render(React.createElement(ArticleDrawer, {
+        ...props, article: shared, key: `slap-${Boolean(replies.includes('post reply'))}`, resources,
+      })); });
+      const body = document.querySelector('.feedex-slap-x-reader .feedex-slap-x-thread');
+      assert.ok(body);
+      return body;
+    };
+    const withReplies = await showSlapPost(`<section class="replies"><h2>댓글</h2><div class="thread">${post('reply', '댓글 본문')}</div></section>`);
+    assert.equal(withReplies.querySelector('.main .text').textContent, '첫 문단\n\n두 번째 문단다음 줄');
+    assert.ok(withReplies.querySelector('.main .text br'));
+    assert.equal(withReplies.querySelectorAll('.avatar-link img[alt="@test"]').length, 2);
+    assert.equal(withReplies.querySelector('.replies .text').textContent, '댓글 본문');
+    const withoutReplies = await showSlapPost('<section class="replies"><h2>댓글</h2><p class="empty">아직 보이는 댓글이 없어요.</p></section>');
+    assert.equal(withoutReplies.querySelector('.replies'), null);
+  }
 
   const readerUpdates = [];
   const readerResources = { reader(_article, force) {
@@ -209,7 +238,7 @@ try{
       else delete globalThis.IntersectionObserver;
     }
   }
-  console.log('PASS: real reader preview-to-ready frame replacement, cached A/B/A reopening, no duplicate copy requests, and mobile X profile pagination with retry and deduplication.');
+  console.log('PASS: real reader preview-to-ready frame replacement, cached A/B/A reopening, no duplicate copy requests, Slap X paragraphs and repeated avatars, and mobile X profile pagination with retry and deduplication.');
 }finally{
   if(root)await act(async()=>root.unmount());
   window.close();

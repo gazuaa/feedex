@@ -287,12 +287,17 @@ export function AiSummaryCard({ isDark, summarizing, summary, error, onRegenerat
   </div>;
 }
 
-/** X 대화 사본 문서에서 글 부분만 꺼낸다. 번역 화면과 같은 모양으로 Slap 메시지 아래에 붙인다. */
+/** 웹 사본에서 원글과 대화를 꺼내 Slap 메시지 아래에 붙인다. */
 function xThreadInlineHtml(html: string): string {
   if (typeof DOMParser === 'undefined') return '';
   const main = new DOMParser().parseFromString(html, 'text/html').querySelector('main');
   if (!main?.querySelector('article.post.main')) return '';
-  main.querySelectorAll('.avatar-link, .avatar, .mini, .stats, .replying, .more, .empty').forEach((node) => node.remove());
+  main.querySelectorAll('.more, .empty').forEach((node) => node.remove());
+  const replies = main.querySelector('.replies');
+  if (replies && !replies.querySelector('article.post')) replies.remove();
+  for (const profile of main.querySelectorAll('.avatar-link[aria-label]')) {
+    profile.querySelector('img.avatar')?.setAttribute('alt', profile.getAttribute('aria-label') || '');
+  }
   return main.innerHTML;
 }
 
@@ -1520,7 +1525,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             </>)}
           </div>
         ) : (
-        <div ref={bodyRef} tabIndex={0} aria-label={t('본문 내용', 'Article content')} className={`feedex-reader-content flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 ${slapFeedActive ? 'py-4 space-y-4' : 'py-6 space-y-6'}`}>
+        <div ref={bodyRef} tabIndex={0} aria-label={t('본문 내용', 'Article content')} className={`feedex-reader-content flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 ${slapFeedActive ? 'py-4 space-y-4' : 'py-6 space-y-6'}${slapInlineX ? ' feedex-slap-x-reader' : ''}`}>
           {slapContextBar}
           {translationFeedback}
           {article.body_deferred && <div role="status" className="flex items-center gap-2 text-sm text-slate-400">{article.body_load_error ? <><span>{t('본문을 가져오지 못했습니다.', 'Could not load the text.')}</span><button className="text-emerald-500" onClick={() => onUpdateArticleFields(article.id, { body_load_error: false })}>{t('다시 시도', 'Try again')}</button></> : <><Loader2 size={16} className="animate-spin" /><span>{t('본문 불러오는 중…', 'Loading text…')}</span></>}</div>}
@@ -1727,7 +1732,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
                   xThread
                   onOpenXPost={onOpenXPost}
                   style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
-                  className={`feedex-article-content feedex-x-translation ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
+                  className="feedex-article-content feedex-x-translation feedex-slap-x-thread"
                 />
               ) : slapXThread?.articleId === article.id && slapXThread.failed ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">

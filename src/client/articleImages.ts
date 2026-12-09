@@ -42,6 +42,7 @@ export function dropRepeatedImages(root: ParentNode) {
     node.remove();
   };
   for (const img of Array.from(root.querySelectorAll('img[src]'))) {
+    if (img.matches('.avatar, .who .mini')) continue;
     const src = img.getAttribute('src') || '', stem = imageStem(src);
     const key = stem.length >= 8 ? stem : src;
     const earlier = seen.get(key);

@@ -1026,6 +1026,43 @@ html.dark .feedex-slap-context-back { color: #34d399; }
 .feedex-slap-original { padding-top: 1rem; border-top: 1px solid var(--feedex-border); }
 .feedex-slap-original-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 0.9rem; font-size: 12px; font-weight: 600; color: #059669; }
 html.dark .feedex-slap-original-head { color: #34d399; }
+
+/* 공유된 X 글은 웹 보기처럼 글쓴이와 본문을 나란히 놓고 문단의 공백을 살린다. */
+.feedex-slap-x-reader { --slap-x-width: 42rem; }
+.feedex-slap-x-reader:has(.post.main .x-article) { --slap-x-width: 54rem; }
+.feedex-slap-x-reader > * { max-inline-size: var(--slap-x-width); margin-inline: auto; }
+html .feedex-x-translation.feedex-slap-x-thread { color: var(--feedex-text); line-height: 1.55; }
+html .feedex-x-translation.feedex-slap-x-thread .post { display: flex; gap: clamp(8px, 2vw, 12px); }
+.feedex-slap-x-thread .post > .body { flex: 1; min-inline-size: 0; }
+.feedex-slap-x-thread :is(.avatar-link, .avatar) {
+  flex: none;
+  inline-size: clamp(30px, 8vw, 38px);
+  block-size: clamp(30px, 8vw, 38px);
+  border-radius: 50%;
+  background: var(--feedex-background);
+}
+.feedex-slap-x-thread .avatar-link { align-self: flex-start; }
+.feedex-slap-x-thread .avatar { display: block; margin: 0; object-fit: cover; }
+.feedex-slap-x-thread .who .mini {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin: 0 4px 0 0;
+  border-radius: 50%;
+  vertical-align: -4px;
+  object-fit: cover;
+}
+.feedex-slap-x-thread :is(.who, .text) { overflow-wrap: anywhere; }
+.feedex-slap-x-thread .text { white-space: pre-wrap; }
+.feedex-slap-x-thread .x-article { white-space: normal; }
+html .feedex-x-translation.feedex-slap-x-thread :is(.replying, .stats) {
+  margin: 0 0 4px;
+  color: var(--feedex-muted);
+  font-size: 12px;
+}
+html .feedex-x-translation.feedex-slap-x-thread .stats { margin: 10px 0 0; }
+html .feedex-x-translation.feedex-slap-x-thread .quote > .who { margin: 9px 12px 0; }
+
 .feedex-article-content.feedex-slap-feed .feedex-slap-thread,
 .feedex-article-content.feedex-slap-feed > blockquote:first-child:not(.feedex-slap-preview) {
   display: flex;
