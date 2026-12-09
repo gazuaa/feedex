@@ -2,7 +2,8 @@ import React from 'react';
 import {
   Search,
   CheckCheck,
-  ArrowDownUp,
+  ClockArrowDown,
+  ClockArrowUp,
   Menu,
   X,
 } from 'lucide-react';
@@ -114,7 +115,25 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
           </div>
 
-          <button type="button" onClick={onToggleSort} aria-label={sort === 'oldest' ? t('정렬: 오래된순, 최신순으로 전환', 'Sort: oldest first, switch to newest first') : t('정렬: 최신순, 오래된순으로 전환', 'Sort: newest first, switch to oldest first')} title={t('클릭하여 최신순 / 오래된순 전환', 'Click to switch newest / oldest first')} className="feedex-sort-button"><ArrowDownUp size={16} /><span>{sort === 'oldest' ? t('오래된순', 'Oldest') : t('최신순', 'Newest')}</span></button>
+          <button type="button" onClick={onToggleSort} aria-label={sort === 'oldest' ? t('정렬: 오래된순, 최신순으로 전환', 'Sort: oldest first, switch to newest first') : t('정렬: 최신순, 오래된순으로 전환', 'Sort: newest first, switch to oldest first')} title={sort === 'oldest' ? t('오래된순 (누르면 최신순)', 'Oldest first (click for newest first)') : t('최신순 (누르면 오래된순)', 'Newest first (click for oldest first)')} className="feedex-sort-button">{/* 글씨 대신 아이콘으로 지금 순서를 보인다: 시계 아래 화살표는 최신순, 위 화살표는 오래된순. */}{sort === 'oldest' ? <ClockArrowUp size={16} aria-hidden="true" /> : <ClockArrowDown size={16} aria-hidden="true" />}</button>
+
+          {/* 피드 새로고침. 목록을 다루는 단추라 정렬·모두 읽음 곁에 둔다. */}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            title={t('피드 새로고침 (단축키: R)', 'Refresh feeds (shortcut: R)')}
+            className={`shrink-0 p-2 rounded-xl border flex items-center transition cursor-pointer ${
+              isDark
+                ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <RefreshIcon
+              spinning={refreshing || syncing}
+              className="w-4 h-4 data-[spinning]:text-emerald-400"
+            />
+          </button>
 
           {/* 모두 읽음 */}
           <button
@@ -138,24 +157,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <DesktopReadingSettings accountId={accountId} onManageArticleBlocks={onManageArticleBlocks} layout={layout} onChangeLayout={onChangeLayout} markReadOnScroll={markReadOnScroll} onChangeMarkReadOnScroll={onChangeMarkReadOnScroll} autoRefreshMinutes={autoRefreshMinutes} onChangeAutoRefreshMinutes={onChangeAutoRefreshMinutes} />
             <NativeUpdateButton />
             <InstallAppButton />
-            {/* 피드 새로고침 */}
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              title={t('피드 새로고침 (단축키: R)', 'Refresh feeds (shortcut: R)')}
-              className={`p-2 rounded-xl border transition cursor-pointer ${
-                isDark
-                  ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
-                  : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <RefreshIcon
-                spinning={refreshing || syncing}
-                className="w-4 h-4 data-[spinning]:text-emerald-400"
-              />
-            </button>
-
             <ThemeSwitch theme={theme} onChange={onChangeTheme} />
           </div>
       </div>

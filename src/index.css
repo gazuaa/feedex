@@ -167,7 +167,7 @@ html.dark .feedex-context-edit { color: #34d399; }
 @keyframes feedex-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .feedex-context-backdrop, .feedex-context-menu[data-sheet] { animation: none; } }
 .feedex-context-notice { position: fixed; z-index: 201; right: 20px; bottom: 24px; padding: 12px 16px; border: 1px solid var(--feedex-border); border-radius: 12px; background: var(--feedex-panel); color: var(--feedex-text); font-size: 13px; box-shadow: 0 8px 24px #0002; }
-.feedex-sort-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--feedex-border); border-radius: 12px; background: var(--feedex-panel); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.feedex-sort-button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 8px; border: 1px solid var(--feedex-border); border-radius: 12px; background: var(--feedex-panel); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .feedex-feed-logo { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; background: var(--feedex-background); color: #10b981; font-size: 22px; font-weight: 750; }
 .feedex-feed-logo img { width: 44%; height: 44%; max-width: 64px; max-height: 64px; object-fit: contain; }
 /* 설정 패널: 제목 붙은 묶음 안에 줄이 있고, 줄마다 왼쪽에 이름, 오른쪽에 조절기가 있다. */
