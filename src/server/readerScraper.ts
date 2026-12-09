@@ -8,12 +8,12 @@ import { preserveYouTubeIframes } from '../shared/youtubeEmbed';
 import { dropSiteClasses } from '../shared/siteClasses';
 import { dropArticleChrome, pageTitles } from '../shared/articleChrome';
 import { fetchPublicWebPage } from '../shared/publicWebPage';
+import { READER_BODY_VERSION, type ReaderPageKind } from '../shared/readerPageKind';
 import type { Env } from './types';
 
 export const READER_FALLBACK_MARK = 'reader-fallback-content';
 export const realFullContent = (html: string | null | undefined): string | null =>
   html && !html.includes(READER_FALLBACK_MARK) ? html : null;
-const READER_BODY_VERSION = '<!--feedex-reader-body:2-->';
 
 /** 예전 추출기가 기사 대신 짧은 카드나 미리보기를 저장한 경우 한 번 다시 뽑는다. */
 export function readerBodyNeedsRefresh(html: string): boolean {
@@ -28,6 +28,7 @@ export interface ScrapedArticleResult {
   leadImageUrl: string | null;
   scrapedFromWeb: boolean;
   originalPublishedAt: string | null;
+  pageKind?: ReaderPageKind;
   /** 본문을 못 받았을 때 그 이유. 요약 실패를 사용자에게 짧게 알리는 데 쓴다. */
   failure?: ReaderFailure;
   status?: number;
@@ -49,7 +50,9 @@ export function extractReaderContent(html: string, url: string, fallbackHtml: st
   const { document } = parseHTML(html);
   if (/security checkpoint|just a moment|verify you are human|access denied|sign in|log in/i.test(document.querySelector('title')?.textContent || '') || /"isAccessibleForFree"\s*:\s*(?:false|"false")/.test(html)) return null;
   const leadImageUrl = extractPreviewImage(html, url);
-  const originalPublishedAt = extractOriginalPublishedAt(html, url) || extractOriginalPublishedAt(fallbackHtml, url);
+  const pagePublishedAt = extractOriginalPublishedAt(html, url);
+  const originalPublishedAt = pagePublishedAt || extractOriginalPublishedAt(fallbackHtml, url);
+  const ogType = document.querySelector('meta[property="og:type"]')?.getAttribute('content')?.trim().toLowerCase();
   const titles = pageTitles(document);
   document.querySelectorAll('script,style,noscript,template,nav,header,footer,aside,form,object,embed,svg,math,link,meta,base,[hidden],[aria-hidden="true"]').forEach((node) => node.remove());
   preserveYouTubeIframes(document, url);
@@ -65,6 +68,10 @@ export function extractReaderContent(html: string, url: string, fallbackHtml: st
   const content = articleBody || document.querySelector('main');
   const blocks = [...(content || document).querySelectorAll('p,h2,h3,blockquote,pre,ul,ol,iframe')];
   const candidate = content && readable(content) ? content.innerHTML : blocks.slice(0, 80).map((node) => node.outerHTML).join('\n');
+  // 일반 랜딩 페이지도 글을 뽑을 수 있으므로, 기사 표기나 실제 기사 구조가 있을 때만 자동으로 펼친다.
+  const hasEditorialStructure = articleBody && articleBody.querySelectorAll('p').length >= 2
+    && (articleBody.matches('[itemprop="articleBody"]') || articleBody.closest('article')?.querySelector('h1'));
+  const pageKind = ogType === 'article' || pagePublishedAt || (!ogType && hasEditorialStructure) ? 'article' : 'site';
   const { document: safe } = parseHTML(`<div id="reader-body">${candidate}</div>`);
   for (const element of safe.querySelectorAll('*')) {
     for (const { name, value } of Array.from(element.attributes)) {
@@ -75,7 +82,7 @@ export function extractReaderContent(html: string, url: string, fallbackHtml: st
   dropSiteClasses(safe.querySelector('#reader-body')!);
   const sanitized = sanitizeContentHtml(safe.querySelector('#reader-body')?.innerHTML || '', url);
   if (!sanitized || (sanitized.replace(/<[^>]+>/g, '').trim().length <= 120 && !sanitized.includes('youtube.com/embed/'))) return null;
-  return { fullContentHtml: sanitized, leadImageUrl, scrapedFromWeb: true, originalPublishedAt };
+  return { fullContentHtml: sanitized, leadImageUrl, scrapedFromWeb: true, originalPublishedAt, pageKind };
 }
 
 export async function scrapeFullArticle(url: string, fallbackHtml: string | null, _title: string, env?: Pick<Env, 'BROWSER'>, phone = false): Promise<ScrapedArticleResult> {

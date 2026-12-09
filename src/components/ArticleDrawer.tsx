@@ -50,6 +50,7 @@ import { TextSizeControl } from './ReadingSettings';
 import { useOutsideDismiss } from '../client/outsideDismiss';
 import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebPage';
 import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
+import { readerPageKind } from '../shared/readerPageKind';
 import { extractSlapThreadLabel, upgradeSlapMarkup } from '../client/slapMarkup';
 import { SlapLogo } from './SlapLogo';
 import { SlapAvatar } from './SlapAvatar';
@@ -353,8 +354,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
         ? 'web'
         : slapChosen
     : viewMode;
-  // 일반 기사 링크를 공유한 Slap 메시지는 메시지 아래에 링크 원문 본문을 바로 붙여 보여 준다(X 글은 카드·웹 보기로 본다).
-  const slapInlineOriginal = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && !xPost;
+  // 기사로 확인한 링크만 Slap 메시지 아래에 펼친다.
+  const slapArticleTarget = mode === 'feed' && !xPost ? slapSourceUrl : null;
+  const slapPageKind = slapArticleTarget ? readerPageKind(article?.full_content_html, slapArticleTarget) : null;
+  const slapInlineOriginal = slapPageKind === 'article';
   // X 글을 공유한 Slap 메시지는 X 대화 사본을 메시지 아래에 붙인다.
   const slapInlineX = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && xPost;
   const [slapXThread, setSlapXThread] = useState<{ articleId: string; html: string | null; mainText: string; failed: boolean } | null>(null);
@@ -642,9 +645,25 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     return () => { live = false; };
   }, [article?.id, slapInlineX, resources, slapXRetry]);
 
-  // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다. Slap 메시지 아래 링크 원문도 같은 본문을 쓴다.
+  // Slap의 예전 본문은 기사인지 확인하기 전까지 카드만 보여 준다.
   useEffect(() => {
-    if (!article || (mode !== 'reader' && !slapInlineOriginal) || article.full_content_html || readerFailedFor === article.id) return;
+    if (!article || !slapArticleTarget || slapPageKind) return;
+    let active = true;
+    (resources
+      ? resources.reader(article, false, true).then((body) => body.full_content_html)
+      : apiRequest<{ fullContentHtml: string }>(`/api/articles/${article.id}/reader-view`, {
+        method: 'POST', body: JSON.stringify({ slapInline: true }),
+      }).then((body) => body.fullContentHtml))
+      .then((html) => {
+        if (active && readerPageKind(html, slapArticleTarget)) onUpdateArticleFields(article.id, { full_content_html: html });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [article?.id, slapArticleTarget, slapPageKind, resources]);
+
+  // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다.
+  useEffect(() => {
+    if (!article || mode !== 'reader' || article.full_content_html || readerFailedFor === article.id) return;
     let mounted = true;
     const revision = displayedRefresh.current.reader;
     const active = () => mounted && revision === displayedRefresh.current.reader;
@@ -660,7 +679,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       .catch(() => { if (active()) setReaderFailedFor(article.id); })
       .finally(() => { if (active()) setScrapingReader(false); });
     return () => { mounted = false; setScrapingReader(false); };
-  }, [article?.id, article?.body_deferred, mode, slapInlineOriginal, readerRetry]);
+  }, [article?.id, article?.body_deferred, mode, readerRetry]);
 
   // 사이트를 바로 보여 준다. 캐시된 사본은 서버 확인 없이 그린다.
   // 원문을 프레임에 넣어도 되는지 알기 전에는 띄우지 않는다. 막는 사이트는 브라우저가 앱이 알아챌 수 없는
@@ -1678,33 +1697,20 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           )}
 
           {/* Slap 메시지가 공유한 기사 본문. 메시지 바로 아래에 이어 읽게 한다. */}
-          {slapInlineOriginal && slapSourceUrl && !bodyless && (
+          {slapInlineOriginal && slapSourceUrl && article.full_content_html && !bodyless && (
             <section aria-label={t('링크 원문', 'Linked article')} className="feedex-slap-original">
               <div className="feedex-slap-original-head">
                 <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="shrink-0">{t('링크 원문', 'Linked article')}</span>
                 <span className="truncate text-slate-400">· {siteHost(slapSourceUrl)}</span>
               </div>
-              {article.full_content_html ? (
-                <ArticleBody
-                  html={article.full_content_html}
-                  base={slapSourceUrl}
-                  title={article.title.replace(/^↳\s*/, '')}
-                  style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
-                  className={`feedex-article-content ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
-                />
-              ) : readerFailedFor === article.id ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
-                  <span>{t('원문 본문을 불러오지 못했어요.', 'Could not load the linked article.')}</span>
-                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => { setReaderFailedFor(null); setReaderRetry((value) => value + 1); }}>{t('다시 시도', 'Try again')}</button>
-                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => chooseViewMode('web')}>{t('웹으로 보기', 'View on web')}</button>
-                </div>
-              ) : (
-                <div role="status" className="flex items-center gap-2 text-sm text-slate-400">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{t('원문 본문을 불러오는 중…', 'Loading the linked article…')}</span>
-                </div>
-              )}
+              <ArticleBody
+                html={article.full_content_html}
+                base={slapSourceUrl}
+                title={article.title.replace(/^↳\s*/, '')}
+                style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
+                className={`feedex-article-content ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
+              />
             </section>
           )}
 

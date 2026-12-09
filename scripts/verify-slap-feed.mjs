@@ -18,6 +18,7 @@ try {
   const { loadStoredFeed, refreshStoredFeeds } = await vite.ssrLoadModule('/src/server/feedLoader.ts');
   const { initialSyncCursor, readerDelta } = await vite.ssrLoadModule('/src/server/readerSync.ts');
   const { slapChannelFeedUrl, slapFolderIds, slapMessageUrl, slapSharedUrl } = await vite.ssrLoadModule('/src/shared/slapFeed.ts');
+  const { readerPageKind } = await vite.ssrLoadModule('/src/shared/readerPageKind.ts');
   const { Sidebar } = await vite.ssrLoadModule('/src/components/Sidebar.tsx');
   const { MobileLibrary } = await vite.ssrLoadModule('/src/components/MobileLibrary.tsx');
   const { ArticleDrawer } = await vite.ssrLoadModule('/src/components/ArticleDrawer.tsx');
@@ -634,13 +635,13 @@ try {
     // 공유 링크 없는 짧은 메시지에는 요약 단추를 두지 않는다.
     assert.doesNotMatch(drawerHtml, /aria-label="(?:요약|Summary)"/);
 
-    // 공유 기사 링크가 있는 Slap 메시지는 메시지 아래에서 기사 본문을 읽고, 웹 보기로 사이트를 연다.
-    const slapLinkDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
+    const renderSlapLink = (content_html, full_content_html) => renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: {
         ...slapArticle,
         id: 'art-slap-link',
         title: '릴리스 노트 공유',
-        content_html: engArticle.contentHtml,
+        content_html,
+        full_content_html,
       },
       accountId: owner.user.id,
       onClose() {},
@@ -656,6 +657,56 @@ try {
       hasNext: false,
       isDark: true,
     }));
+    const originalFetch = globalThis.fetch;
+    const sharedArticle = await db.prepare(
+      'SELECT a.id, a.content_html, a.full_content_html FROM articles a JOIN feeds f ON f.id=a.feed_id WHERE f.xml_url=? AND a.guid=?'
+    ).bind(slapChannelFeedUrl('team-1', 'ch-eng'), 'slap:msg-1').first();
+    const releaseUrl = 'https://news.example.test/release';
+    const releaseMarkup = sharedArticle.content_html.replaceAll(slapSharedUrl(sharedArticle.content_html), releaseUrl);
+    const landingUrl = 'https://join.example.test/?invite=preview';
+    const landingMarkup = `<div class="feedex-slap-preview"><a href="${landingUrl}">Founding Traders Wave 2</a></div>`;
+    const landingCopy = '<p>Unlock founding trader status and lifetime discounts. Invited members get early access to new features and exclusive benefits. Check your eligibility to get started.</p>';
+    const legacyBody = `<!--feedex-reader-body:2-->${landingCopy}`;
+    const requests = [];
+    const readerRequest = async () => {
+      const response = await app.request(`/api/articles/${sharedArticle.id}/reader-view`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ slapInline: true }),
+      }, env);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    let slapLinkDrawer;
+    try {
+      globalThis.fetch = async (url) => {
+        requests.push(String(url));
+        if (url === landingUrl) return new Response(`<html><body><main><h1>Founding Traders</h1>${landingCopy}<a href="/eligibility">Check eligibility</a></main></body></html>`);
+        assert.equal(url, releaseUrl);
+        return new Response(`<html><head><meta property="og:type" content="article"></head><body><article><h1>Release notes</h1><p>${'This release includes a new article reader and collection tools. '.repeat(4)}</p></article></body></html>`);
+      };
+      await db.prepare('UPDATE articles SET content_html=?, full_content_html=? WHERE id=?')
+        .bind(landingMarkup, legacyBody, sharedArticle.id).run();
+      assert.doesNotMatch(renderSlapLink(landingMarkup, legacyBody), /class="feedex-slap-original"/);
+      const landing = await readerRequest();
+      assert.equal(readerPageKind(landing.fullContentHtml, landingUrl), 'site');
+      assert.equal((await readerRequest()).cached, true);
+      const landingDrawer = renderSlapLink(landingMarkup, landing.fullContentHtml);
+      assert.doesNotMatch(landingDrawer, /class="feedex-slap-original"|링크 원문|Linked article/);
+      assert.match(landingDrawer, /join\.example\.test\/\?invite=preview/);
+      await db.prepare('UPDATE articles SET content_html=? WHERE id=?')
+        .bind(releaseMarkup, sharedArticle.id).run();
+      const release = await readerRequest();
+      assert.equal(readerPageKind(release.fullContentHtml, releaseUrl), 'article');
+      assert.equal(readerPageKind(release.fullContentHtml, landingUrl), null);
+      assert.doesNotMatch(renderSlapLink(landingMarkup, release.fullContentHtml), /class="feedex-slap-original"/);
+      slapLinkDrawer = renderSlapLink(releaseMarkup, release.fullContentHtml);
+      assert.deepEqual(requests, [landingUrl, releaseUrl]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await db.prepare('UPDATE articles SET content_html=?, full_content_html=? WHERE id=?')
+        .bind(sharedArticle.content_html, sharedArticle.full_content_html, sharedArticle.id).run();
+    }
     // 공유 기사 본문은 메시지 아래에 바로 붙이므로 리더 단추는 두지 않고, 사이트 그대로 보는 웹만 둔다.
     assert.doesNotMatch(slapLinkDrawer, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
     assert.match(slapLinkDrawer, /aria-label="(?:웹|Web)"/);
@@ -664,7 +715,7 @@ try {
     // Slap 메시지의 주 단추는 늘 Slap에서 보기이고, 공유 링크는 보조 단추 '링크 열기'로 연다.
     assert.doesNotMatch(slapLinkDrawer, /원문 사이트에서 보기|View on the original site/);
     assert.match(slapLinkDrawer, /Slap에서 보기|Open in Slap/);
-    assert.match(slapLinkDrawer, /href="https:\/\/example\.test\/release"[^>]*>(?:<span>)?(?:링크 열기|Open link)/);
+    assert.match(slapLinkDrawer, /href="https:\/\/news\.example\.test\/release"[^>]*>(?:<span>)?(?:링크 열기|Open link)/);
 
     // 공유 기사 링크가 있는 메시지를 채널 보기 설정이 리더인 상태로 연다.
     const slapReaderContextHtml = renderToStaticMarkup(React.createElement(ArticleDrawer, {

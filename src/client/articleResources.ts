@@ -5,6 +5,7 @@ import { cacheGeneration } from './cachePolicy';
 import { revealCopyImages } from './articleImages';
 import { publicDeviceArticle } from '../shared/publicWebPage';
 import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
+import { readerPageKind } from '../shared/readerPageKind';
 import { isXStatusUrl } from '../shared/xFeed';
 import { X_THREAD_MARK } from '../shared/xThreadStyle';
 import { hasBrokenCopySvg } from '../shared/copySvg';
@@ -95,12 +96,15 @@ export class ArticleResources {
     const work = load().finally(() => this.requests.delete(key)); this.requests.set(key, work); return work;
   }
   /** 리더 본문. `force`는 기기와 서버에 남은 본문을 쓰지 않고 원문에서 다시 뽑는다(기사 새로고침). */
-  reader(article: ArticleItem, force = false): Promise<ArticleItem> {
-    return this.once(`reader:${article.id}${force ? ':force' : ''}`, async () => {
+  reader(article: ArticleItem, force = false, slapInline = false): Promise<ArticleItem> {
+    const target = slapInline ? targetUrlOf(article) : null;
+    return this.once(`reader:${article.id}${force ? ':force' : ''}${target ? `:slap:${target}` : ''}`, async () => {
       const started = this.claim(), generation = cacheGeneration.get(this.account), cached = await this.hydrate(article);
-      if (cached.full_content_html && !force) return cached;
+      if (cached.full_content_html && !force && (!target || readerPageKind(cached.full_content_html, target))) return cached;
       if (!this.current()) throw new Error('Session changed');
-      const result = await this.request<ReaderResult>(`/api/articles/${article.id}/reader-view`, { method: 'POST', body: JSON.stringify(force ? { force: true } : {}) });
+      const result = await this.request<ReaderResult>(`/api/articles/${article.id}/reader-view`, {
+        method: 'POST', body: JSON.stringify({ ...(force && { force }), ...(slapInline && { slapInline }) }),
+      });
       const updated = { ...cached, full_content_html: result.fullContentHtml, body_deferred: false, ...(result.publishedAt ? { published_at: result.publishedAt } : {}) };
       if (this.current() && generation === cacheGeneration.get(this.account) && this.mayWrite(`reader:${article.id}`, started)) await writeContent(this.account, `article:${article.id}`, { id: article.id, url: article.url, content_html: updated.content_html, full_content_html: updated.full_content_html, published_at: updated.published_at, date_source: updated.date_source });
       return updated;

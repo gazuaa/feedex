@@ -35,6 +35,7 @@ import { articleSummary, articleSummaryColumn, saveArticleSummary } from './arti
 import { clearOpmlFailure, listOpmlFailures, recordOpmlFailure } from './opmlFailures';
 import { fetchAndParseFeed, parseXmlFeedContent, parseOpml, generateOpml, type ParsedFeed } from './rssParser';
 import { READER_FALLBACK_MARK, readerBodyNeedsRefresh, realFullContent, scrapeFullArticle, type ReaderFailure } from './readerScraper';
+import { markReaderPage, readerPageKind } from '../shared/readerPageKind';
 import { checkEmbeddable } from './framing';
 import { fetchWebView } from './webView';
 import { fetchPreviewImage } from './previewImage';
@@ -1542,8 +1543,8 @@ app.get('/api/articles/:id/web-copy', async (c) => {
 app.post('/api/articles/:id/reader-view', async (c) => {
   const articleId = c.req.param('id');
   const body = await c.req
-    .json<{ force?: boolean }>()
-    .catch(() => ({ force: false }));
+    .json<{ force?: boolean; slapInline?: boolean }>()
+    .catch(() => ({ force: false, slapInline: false }));
 
   const article = await c.env.DB.prepare(
     `SELECT id, title, url, content_html, full_content_html, thumbnail_url, published_at
@@ -1569,7 +1570,8 @@ app.post('/api/articles/:id/reader-view', async (c) => {
     return c.json({ error: t('원문 링크가 없는 Slap 메시지입니다.', 'This Slap message has no shared article link.') }, 422);
   }
 
-  if (realFullContent(article.full_content_html) && !body.force) {
+  const needsSlapClassification = isSlap && body.slapInline === true && !readerPageKind(article.full_content_html, targetUrl);
+  if (realFullContent(article.full_content_html) && !body.force && !needsSlapClassification) {
     const publishedAt = !isSlap
       ? (extractOriginalPublishedAt(article.content_html, targetUrl) || extractOriginalPublishedAt(article.full_content_html, targetUrl) || article.published_at)
       : article.published_at;
@@ -1604,6 +1606,9 @@ app.post('/api/articles/:id/reader-view', async (c) => {
     return c.json({ error: t('원문 본문을 불러오지 못했습니다. 사이트가 자동 접근을 막고 있을 수 있습니다.', "Could not load the original article. The site may block automated access.") }, 502);
   }
 
+  const fullContentHtml = isSlap && scraped.pageKind
+    ? markReaderPage(scraped.fullContentHtml, scraped.pageKind, targetUrl)
+    : scraped.fullContentHtml;
   await c.env.DB.prepare(
     `UPDATE articles
      SET full_content_html = ?,
@@ -1611,11 +1616,11 @@ app.post('/api/articles/:id/reader-view', async (c) => {
          published_at = COALESCE(?, published_at)
      WHERE id = ?`
   )
-    .bind(scraped.fullContentHtml, scraped.leadImageUrl, isSlap ? null : scraped.originalPublishedAt, article.id)
+    .bind(fullContentHtml, scraped.leadImageUrl, isSlap ? null : scraped.originalPublishedAt, article.id)
     .run();
 
   return c.json({
-    fullContentHtml: scraped.fullContentHtml,
+    fullContentHtml,
     publishedAt: (isSlap ? null : scraped.originalPublishedAt) || article.published_at,
     scrapedFromWeb: scraped.scrapedFromWeb,
     cached: false,
