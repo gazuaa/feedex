@@ -2,8 +2,7 @@ import React from 'react';
 import {
   Search,
   CheckCheck,
-  ClockArrowDown,
-  ClockArrowUp,
+  ArrowDownUp,
   Menu,
   X,
 } from 'lucide-react';
@@ -115,7 +114,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
           </div>
 
-          <button type="button" onClick={onToggleSort} aria-label={sort === 'oldest' ? t('정렬: 오래된순, 최신순으로 전환', 'Sort: oldest first, switch to newest first') : t('정렬: 최신순, 오래된순으로 전환', 'Sort: newest first, switch to oldest first')} title={sort === 'oldest' ? t('오래된순 (누르면 최신순)', 'Oldest first (click for newest first)') : t('최신순 (누르면 오래된순)', 'Newest first (click for oldest first)')} className="feedex-sort-button">{/* 글씨 대신 아이콘으로 지금 순서를 보인다: 시계 아래 화살표는 최신순, 위 화살표는 오래된순. */}{sort === 'oldest' ? <ClockArrowUp size={16} aria-hidden="true" /> : <ClockArrowDown size={16} aria-hidden="true" />}</button>
+          <button type="button" onClick={onToggleSort} aria-label={sort === 'oldest' ? t('정렬: 오래된순, 최신순으로 전환', 'Sort: oldest first, switch to newest first') : t('정렬: 최신순, 오래된순으로 전환', 'Sort: newest first, switch to oldest first')} title={sort === 'oldest' ? t('오래된순 (누르면 최신순)', 'Oldest first (click for newest first)') : t('최신순 (누르면 오래된순)', 'Newest first (click for oldest first)')} className="feedex-sort-button">{/* 글씨 없이 예전 화살표 아이콘만 둔다. 기본(최신순)이 아닌 오래된순일 때는 초록색으로 알린다. */}<ArrowDownUp size={16} aria-hidden="true" className={sort === 'oldest' ? 'text-emerald-400' : undefined} /></button>
 
           {/* 피드 새로고침. 목록을 다루는 단추라 정렬·모두 읽음 곁에 둔다. */}
           <button
