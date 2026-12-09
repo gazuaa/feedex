@@ -59,7 +59,7 @@ import { useXPostFrame, useXReadingCarry, useYouTubeCopyFrame, type XQuoteHint }
 import { youtubeEmbedSrc } from '../shared/youtubeEmbed';
 import { bindArticleImages, bodyShowsImage } from '../client/articleImages';
 import { shownThumbnail } from '../client/thumbnails';
-import { inNativeApp, nativeBridge, useNativeArticle } from '../client/nativeApp';
+import { inNativeApp, nativeBridge, nativeFeatures, useNativeArticle } from '../client/nativeApp';
 import { t, locale } from '../shared/i18n';
 
 const VIEW_MODES = [
@@ -515,7 +515,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
   const originalFrameFit = fitOriginalTable && mobileTableSite && framePaneWidth ? Math.min(1, framePaneWidth / ORIGINAL_TABLE_WIDTH) : fixedLayoutFit(frame?.layoutWidth, framePaneWidth);
   const originalFrameStyle = frameScaleStyle(webZoom * originalFrameFit);
   const nativeSlotRef = useRef<HTMLDivElement>(null);
-  useNativeArticle(nativeSlotRef, nativeWeb && effectiveUrl ? effectiveUrl : null, webZoom);
+  // 맥·윈도우 앱 원문 화면을 다시 불러오라는 표시. 누른 시각을 써서 예전 표시와 겹치지 않게 한다.
+  const [nativeReload, setNativeReload] = useState(0);
+  const nativeCanReload = nativeWeb && nativeFeatures().includes('reloadArticle');
+  useNativeArticle(nativeSlotRef, nativeWeb && effectiveUrl ? effectiveUrl : null, webZoom, nativeReload);
   // 프레임 안 사이트 자체의 스크롤은 따라갈 수 없으므로, 불러온 뒤 몇 초만 막대를 보여 주고 접어 둔다.
   // 그 뒤에는 요청할 때만 꺼냈다가 몇 초 동안 움직임이 없으면 다시 접는다.
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null);
@@ -757,6 +760,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     if (refreshing) return;
     const target = article, here = () => shownArticleId.current === target.id;
     if (mode === 'web' && frame?.articleId === target.id && frame.embeddable) { setFrameReloads((count) => count + 1); return; }
+    // 앱이 원문 화면을 직접 띄운 경우에는 서버 사본이 아니라 그 화면을 다시 불러온다.
+    if (nativeCanReload) { setNativeReload(Date.now()); return; }
     setRefreshing(true);
     let message = t('기사를 새로 받았어요.', 'Article refreshed.');
     try {

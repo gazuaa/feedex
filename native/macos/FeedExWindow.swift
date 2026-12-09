@@ -160,6 +160,8 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
     var searchablePage: WKWebView { article.isHidden ? app : article }
     private let spinner = NSProgressIndicator()
     private var shownArticle: URL?
+    /// 화면이 마지막으로 보낸 '기사 새로고침' 표시. 같은 주소에서 이 값이 바뀌면 원문 화면을 다시 불러온다.
+    private var articleReload: Double = 0
     private var articleLoad: WKNavigation?
     private var articleReady = false
     private var wantsArticle = false
@@ -241,7 +243,7 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
         // 앱이 지원하는 기능도 함께 알린다. 화면은 이 표시가 있을 때만 새 메시지(openSlap)를 보낸다.
         // 앱 버전도 알린다. 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").filter { $0.isNumber || $0 == "." }
-        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap']; window.feedexAppVersion = '\(version)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        scripts.addUserScript(WKUserScript(source: "window.feedexAppScale = \(appScale); window.feedexAppFeatures = ['openSlap', 'reloadArticle']; window.feedexAppVersion = '\(version)';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func changeAppScale(_ action: String) {
@@ -323,14 +325,20 @@ final class FeedExWindow: NSWindowController, NSWindowDelegate, WKNavigationDele
             updateArticle()
             return
         }
+        let reload = number(body["reload"]).map(Double.init) ?? 0
         if url != shownArticle {
             shownArticle = url
+            articleReload = reload
             articleReady = false
             articleLoad = article.load(URLRequest(url: url))
             revealTimer?.invalidate()
             revealTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reveal() }
             }
+        } else if reload > 0, reload != articleReload {
+            // 보던 화면은 그대로 둔 채 다시 불러온다. 다 불러오면 폭을 다시 맞춘다.
+            articleReload = reload
+            articleLoad = article.reload()
         }
         var refit = false
         if let rect = body["rect"] as? [String: Any], let x = number(rect["x"]), let y = number(rect["y"]),

@@ -12,7 +12,8 @@ export type NativeMessage =
   | { type: 'language'; preference: 'system' | 'ko' | 'en' }
   | { type: 'checkForUpdates' }
   | { type: 'appScale'; action: 'smaller' | 'larger' | 'reset' }
-  | { type: 'article'; url: string | null; rect?: NativeRect; zoom?: number; hidden?: boolean }
+  // reload는 '기사 새로고침'을 누른 때의 표시다. 앱은 같은 주소에서 이 값이 바뀔 때만 원문 화면을 다시 불러온다.
+  | { type: 'article'; url: string | null; rect?: NativeRect; zoom?: number; hidden?: boolean; reload?: number }
   | { type: 'openExternal'; url: string }
   // 설치한 Slap 앱을 전용 주소(url, web+slap:)로 연다. 이 컴퓨터에 받을 앱이 없으면 fallback(https)을 기본 브라우저로 연다.
   | { type: 'openSlap'; url: string; fallback: string };
@@ -78,10 +79,12 @@ export const NATIVE_COVERS = 'dialog[open], [aria-modal="true"], .feedex-desktop
  * 웹 보기 자리의 위치와 덮인 상태. 앱은 이 자리에 로그인이 유지되는 원문 화면을 겹쳐 띄운다.
  * 창이 가려져도 숨기지 않는다. 원문 화면도 함께 가려지고, 숨겼다 다시 띄우면 깜빡이기만 한다.
  */
-export function articlePlacement(slot: Pick<Element, 'getBoundingClientRect'>, doc: Pick<Document, 'querySelector'>, url: string, zoom: number): Extract<NativeMessage, { type: 'article' }> {
+export function articlePlacement(slot: Pick<Element, 'getBoundingClientRect'>, doc: Pick<Document, 'querySelector'>, url: string, zoom: number, reload = 0): Extract<NativeMessage, { type: 'article' }> {
   const box = slot.getBoundingClientRect();
   const hidden = box.width < 1 || box.height < 1 || Boolean(doc.querySelector(NATIVE_COVERS));
-  return { type: 'article', url, zoom, hidden, rect: { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) } };
+  const message: Extract<NativeMessage, { type: 'article' }> = { type: 'article', url, zoom, hidden, rect: { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) } };
+  if (reload > 0) message.reload = reload;
+  return message;
 }
 
 /** 원문 화면 왼쪽에 알림을 띄울 공간이 있는 경우의 너비. */
@@ -98,7 +101,7 @@ const setNoticePlacement = (rect?: NativeRect) => {
 };
 
 /** 웹 보기 자리를 앱에 계속 알린다. 자리가 사라지면 원문 화면을 거두게 한다. */
-export function useNativeArticle(slot: RefObject<HTMLElement | null>, url: string | null, zoom: number) {
+export function useNativeArticle(slot: RefObject<HTMLElement | null>, url: string | null, zoom: number, reload = 0) {
   useLayoutEffect(() => {
     const bridge = nativeBridge(), element = slot.current;
     if (!bridge) return;
@@ -106,7 +109,7 @@ export function useNativeArticle(slot: RefObject<HTMLElement | null>, url: strin
     let frame = 0, last = '';
     const send = () => {
       frame = 0;
-      const message = articlePlacement(element, document, url, zoom), key = JSON.stringify(message);
+      const message = articlePlacement(element, document, url, zoom, reload), key = JSON.stringify(message);
       setNoticePlacement(message.rect);
       if (key !== last) { last = key; bridge.postMessage(message); }
     };
@@ -125,7 +128,7 @@ export function useNativeArticle(slot: RefObject<HTMLElement | null>, url: strin
       setNoticePlacement();
       bridge.postMessage({ type: 'article', url: null });
     };
-  }, [slot, url, zoom]);
+  }, [slot, url, zoom, reload]);
 }
 
 /** 앱이 보낸 실제 배율. 계정 설정이나 기사 글자 크기에 섞어 저장하지 않는다. */

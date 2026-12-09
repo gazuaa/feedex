@@ -34,6 +34,8 @@ namespace FeedEx
         bool ready;
         bool updatesStarted;
         Uri shownArticle;
+        // 화면이 마지막으로 보낸 '기사 새로고침' 표시. 같은 주소에서 이 값이 바뀌면 원문 화면을 다시 불러온다.
+        double articleReload;
         bool articleStarting;
         ulong articleNavigation;
         bool articleReady;
@@ -232,7 +234,7 @@ namespace FeedEx
             if (previous != null) core.RemoveScriptToExecuteOnDocumentCreated(previous);
             var origin = Json.Serialize(AppLinks.Origin(home));
             bootScript = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap']; window.feedexAppVersion = " + Json.Serialize(AppVersion()) + "; window.feedexAppScale = " + ScaleText() + "; })();");
+                "(() => { if (window !== window.top || location.origin !== " + origin + ") return; window.feedexWindowsApp = true; window.feedexAppFeatures = ['openSlap', 'reloadArticle']; window.feedexAppVersion = " + Json.Serialize(AppVersion()) + "; window.feedexAppScale = " + ScaleText() + "; })();");
         }
 
         // 앱 버전(예: 1.7). 화면은 사이트의 최신 버전과 비교해 새 버전이 있으면 업데이트 버튼을 띄운다.
@@ -336,14 +338,22 @@ namespace FeedEx
                 UpdateArticle();
                 return;
             }
+            var reload = Json.Number(body, "reload") ?? 0;
             if (url != shownArticle)
             {
                 shownArticle = url;
+                articleReload = reload;
                 articleReady = false;
                 articleStarting = true;
                 article.CoreWebView2.Navigate(url.AbsoluteUri);
                 revealTimer.Stop();
                 revealTimer.Start();
+            }
+            else if (reload > 0 && reload != articleReload)
+            {
+                // 보던 화면은 그대로 둔 채 다시 불러온다. 다 불러오면 NavigationCompleted에서 폭을 다시 맞춘다.
+                articleReload = reload;
+                article.CoreWebView2.Reload();
             }
             var refit = false;
             var rect = Json.Object(body, "rect");
