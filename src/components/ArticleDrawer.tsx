@@ -118,18 +118,18 @@ function loadWebZoom(account: string, feed: string): number {
 }
 
 // 본문을 HTML로 넣으므로, 바뀔 때마다 그 자리에서 이미지를 보정한다.
-function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false, slapInlineUrl }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean; slapInlineUrl?: string | null }) {
+function ArticleBody({ html, base, title, className, style, onOpenXPost, onOpenSharedUrl, xThread = false, slapFeed = false, slapInlineUrl, slapInlineText }: { html: string; base: string; title?: string; className: string; style: React.CSSProperties; onOpenXPost?: (url: string, hint?: XQuoteHint) => void; onOpenSharedUrl?: (url: string) => boolean; xThread?: boolean; slapFeed?: boolean; slapInlineUrl?: string | null; slapInlineText?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ref.current) return;
     // 저장된 예전 본문도 검사한 노드만 붙인다. 외부 HTML 문자열을 화면에서 다시 해석하지 않는다.
     const content = sanitizeReaderMarkup(html, base, xThread, slapFeed);
     ref.current.replaceChildren(...(content ? [content] : []));
-    if (slapFeed) upgradeSlapMarkup(ref.current, slapInlineUrl);
+    if (slapFeed) upgradeSlapMarkup(ref.current, slapInlineUrl, slapInlineText);
     if (title) dropArticleChrome(ref.current, [titleKey(title)]);
     wrapArticleTables(ref.current, articleTableLabel());
     return bindArticleImages(ref.current, base);
-  }, [html, base, title, xThread, slapFeed, slapInlineUrl]);
+  }, [html, base, title, xThread, slapFeed, slapInlineUrl, slapInlineText]);
   return <div ref={ref} style={style} className={className} onClick={(event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element;
@@ -286,6 +286,21 @@ export function AiSummaryCard({ isDark, summarizing, summary, error, onRegenerat
   </div>;
 }
 
+/** X 대화 사본 문서에서 글 부분만 꺼낸다. 번역 화면과 같은 모양으로 Slap 메시지 아래에 붙인다. */
+function xThreadInlineHtml(html: string): string {
+  if (typeof DOMParser === 'undefined') return '';
+  const main = new DOMParser().parseFromString(html, 'text/html').querySelector('main');
+  if (!main?.querySelector('article.post.main')) return '';
+  main.querySelectorAll('.avatar-link, .avatar, .mini, .stats, .replying, .more, .empty').forEach((node) => node.remove());
+  return main.innerHTML;
+}
+
+/** 글 부분 중 원글 본문만 평문으로 꺼낸다. Slap 메시지가 원글을 옮겨 적었는지 비교할 때 쓴다. */
+function xMainPostText(html: string): string {
+  if (typeof DOMParser === 'undefined') return '';
+  return new DOMParser().parseFromString(html, 'text/html').querySelector('article.post.main .text')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+}
+
 function siteHost(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
 }
@@ -340,6 +355,10 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     : viewMode;
   // 일반 기사 링크를 공유한 Slap 메시지는 메시지 아래에 링크 원문 본문을 바로 붙여 보여 준다(X 글은 카드·웹 보기로 본다).
   const slapInlineOriginal = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && !xPost;
+  // X 글을 공유한 Slap 메시지는 X 대화 사본을 메시지 아래에 붙인다.
+  const slapInlineX = slapPost && mode === 'feed' && Boolean(slapSourceUrl) && xPost;
+  const [slapXThread, setSlapXThread] = useState<{ articleId: string; html: string | null; mainText: string; failed: boolean } | null>(null);
+  const [slapXRetry, setSlapXRetry] = useState(0);
   const [checkingDate, setCheckingDate] = useState(false);
   const [scrapingReader, setScrapingReader] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -606,6 +625,22 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
       // 배율은 이 글에 계속 적용된다
     }
   };
+
+  // Slap 메시지가 공유한 X 글: 웹 보기와 같은 사본을 받아 글 부분만 붙인다. 받은 사본은 웹 보기도 다시 쓴다.
+  useEffect(() => {
+    if (!article || !slapInlineX) return;
+    let live = true;
+    const target = article;
+    setSlapXThread((previous) => previous?.articleId === target.id && previous.html ? previous : { articleId: target.id, html: null, mainText: '', failed: false });
+    void (async () => {
+      const cached = await resources?.cachedWeb(target).catch(() => undefined);
+      const copy = cached?.thread ? cached : await (resources ? resources.web(target) : apiRequest<WebResult>(`/api/articles/${target.id}/web-copy`));
+      if (!live) return;
+      const html = copy?.thread && copy.html ? xThreadInlineHtml(copy.html) : '';
+      setSlapXThread({ articleId: target.id, html: html || null, mainText: html ? xMainPostText(html) : '', failed: !html });
+    })().catch(() => { if (live) setSlapXThread({ articleId: target.id, html: null, mainText: '', failed: true }); });
+    return () => { live = false; };
+  }, [article?.id, slapInlineX, resources, slapXRetry]);
 
   // 리더 보기: 전체 기사는 한 번만 뽑는다. 서버가 캐시한다. Slap 메시지 아래 링크 원문도 같은 본문을 쓴다.
   useEffect(() => {
@@ -945,7 +980,7 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
     if (!slapPost) return false;
     const clean = (value: string) => value.replace(/\/$/, '');
     if (slapSourceUrl && (clean(href) === clean(slapSourceUrl) || href === slapSourceUrl)) {
-      const original = slapInlineOriginal ? bodyRef.current?.querySelector('.feedex-slap-original') : null;
+      const original = slapInlineOriginal || slapInlineX ? bodyRef.current?.querySelector('.feedex-slap-original') : null;
       if (original) original.scrollIntoView({ behavior: 'smooth', block: 'start' });
       else chooseViewMode('web');
       return true;
@@ -1631,7 +1666,8 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               onOpenSharedUrl={slapFeedActive ? openSlapSharedInApp : undefined}
               xThread={showingXTranslation}
               slapFeed={slapBodyStyled}
-              slapInlineUrl={slapInlineOriginal ? slapSourceUrl : null}
+              slapInlineUrl={slapInlineOriginal || slapInlineX ? slapSourceUrl : null}
+              slapInlineText={slapInlineX && slapXThread?.articleId === article.id ? slapXThread.mainText : undefined}
               base={article.url}
               title={showingXTranslation ? undefined : showTranslation ? translation!.title : showingReader ? article.title : undefined}
               style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
@@ -1672,6 +1708,36 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
             </section>
           )}
 
+          {slapInlineX && slapSourceUrl && (
+            <section aria-label={t('X 원문', 'X post')} className="feedex-slap-original">
+              <div className="feedex-slap-original-head">
+                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="shrink-0">{t('X 원문', 'X post')}</span>
+              </div>
+              {slapXThread?.articleId === article.id && slapXThread.html ? (
+                <ArticleBody
+                  html={slapXThread.html}
+                  base={slapSourceUrl}
+                  xThread
+                  onOpenXPost={onOpenXPost}
+                  style={{ fontSize: `calc(var(--feedex-article-font) * ${fontScale})` }}
+                  className={`feedex-article-content feedex-x-translation ${isDark ? 'text-slate-200' : 'text-slate-800'}`}
+                />
+              ) : slapXThread?.articleId === article.id && slapXThread.failed ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+                  <span>{t('X 글을 불러오지 못했어요.', 'Could not load the X post.')}</span>
+                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => setSlapXRetry((value) => value + 1)}>{t('다시 시도', 'Try again')}</button>
+                  <button type="button" className="text-emerald-500 font-semibold" onClick={() => chooseViewMode('web')}>{t('웹으로 보기', 'View on web')}</button>
+                </div>
+              ) : (
+                <div role="status" className="flex items-center gap-2 text-sm text-slate-400">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{t('X 글을 불러오는 중…', 'Loading the X post…')}</span>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* 아래쪽 원문 기사 안내 */}
           <div
             className={`${slapFeedActive ? 'mt-6 pt-4' : 'mt-10 pt-6'} border-t flex flex-wrap items-center justify-between gap-4 ${
@@ -1690,18 +1756,6 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              {slapPost && mode === 'feed' && slapSourceUrl && xPost && !hasSlapPreviewCard && (
-                <button
-                  type="button"
-                  onClick={() => chooseViewMode('web')}
-                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                    isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {xPost ? <Globe className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                  <span>{xPost ? t('앱에서 X 원문 보기', 'View X post in app') : t('앱에서 링크 보기', 'View link in app')}</span>
-                </button>
-              )}
               {slapPost && slapSourceUrl && (
                 <a
                   href={slapSourceUrl}

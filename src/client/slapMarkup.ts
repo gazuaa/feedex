@@ -25,8 +25,9 @@ function isBareAnchor(anchor: Element): boolean {
  * - 카드에 이미 뜬 생 URL 줄이 본문에 중복되어 있으면 지운다.
  * - 외부 링크가 있는 카드에 클릭용 `data-slap-card-url`과 전환 안내를 붙인다.
  *   `inlineUrl` 카드는 원문 본문이 메시지 아래에 붙어 있으므로 아래로 내려가라고 안내한다.
+ *   `inlineText`는 아래에 붙인 X 원글 본문이다. 받았으면 그 카드와, 원글을 옮겨 적은 메시지 글을 지운다.
  */
-export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null): void {
+export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null, inlineText?: string): void {
   const doc = root.ownerDocument;
 
   // 1) 첫 요소가 링크 카드가 아닌 일반 blockquote면 스레드 원글 배너로 바꾼다.
@@ -139,8 +140,17 @@ export function upgradeSlapMarkup(root: HTMLElement, inlineUrl?: string | null):
   const titles = Array.from(root.querySelectorAll('.feedex-slap-preview-title')).map((el) => comparable(el.textContent));
   const plainBlocks = Array.from(root.children).filter((el) => !el.matches('.feedex-slap-preview, .feedex-slap-thread, .feedex-slap-files, .feedex-slap-replies'));
   const said = plainBlocks.map((el) => comparable(el.textContent)).join(' ').trim();
-  if (said.length >= 8 && titles.some((title) => title.startsWith(said)) && !plainBlocks.some((el) => el.querySelector('img, video, iframe'))) {
+  const quoted = comparable(inlineText);
+  const copiedPost = said.length >= 20 && quoted.includes(said.replace(/…$/, ''));
+  if (said.length >= 8 && (copiedPost || titles.some((title) => title.startsWith(said))) && !plainBlocks.some((el) => el.querySelector('img, video, iframe'))) {
     for (const el of plainBlocks) el.remove();
+  }
+  // X 원글이 아래에 붙었으면 그 글을 가리키는 카드는 더 알려 줄 것이 없다.
+  if (quoted && inlineUrl) {
+    const target = inlineUrl.replace(/\/$/, '');
+    for (const card of Array.from(root.querySelectorAll('[data-slap-card-url]'))) {
+      if ((card.getAttribute('data-slap-card-url') || '').replace(/\/$/, '') === target) card.remove();
+    }
   }
 
   // 5) 본문의 생 주소 링크와 스레드 원글 속 주소는 사이트·경로만 짧게 보여 준다. 누르면 원래 주소로 간다.

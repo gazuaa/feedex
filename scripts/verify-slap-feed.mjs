@@ -693,7 +693,7 @@ try {
     assert.match(slapReaderContextHtml, /class="feedex-slap-head"/);
     assert.match(slapReaderContextHtml, /aria-label="(?:피드|Feed)"[^>]*aria-checked="true"/);
 
-    // X 글이 텍스트 링크로만 공유된(미리보기 카드 없는) Slap 메시지는 하단에 앱 내 X 보기 버튼을 유지한다.
+    // X 글이 텍스트 링크로만 공유된(미리보기 카드 없는) Slap 메시지도 메시지 아래에 X 글을 붙인다.
     const slapXDrawer = renderToStaticMarkup(React.createElement(ArticleDrawer, {
       article: {
         ...slapArticle,
@@ -717,7 +717,10 @@ try {
     }));
     assert.doesNotMatch(slapXDrawer, /role="radio"[^>]*aria-label="(?:리더|Reader)"/);
     assert.match(slapXDrawer, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
-    assert.match(slapXDrawer, /앱에서 X 원문 보기|View X post in app/);
+    // X 글은 메시지 아래에 X 대화 사본을 바로 붙이므로 따로 여는 단추를 두지 않는다.
+    assert.doesNotMatch(slapXDrawer, /앱에서 X 원문 보기|View X post in app/);
+    assert.match(slapXDrawer, /aria-label="(?:X 원문|X post)"/);
+    assert.match(slapXDrawer, /X 글을 불러오는 중|Loading the X post/);
 
     // extractSlapThreadLabel & ArticleList Slap 행(답글 배지 + 중복 요약 숨김) 확인
     assert.equal(
