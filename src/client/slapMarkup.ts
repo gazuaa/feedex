@@ -121,6 +121,23 @@ export function upgradeSlapMarkup(root: HTMLElement): void {
       }
     }
   }
+
+  // 4) 메시지 본문에 이미 쓴 글을 카드 설명이 되풀이하면(X 글을 붙여 넣은 경우 등) 카드 설명을 지운다.
+  const bodyText = Array.from(root.children)
+    .filter((el) => !el.matches('.feedex-slap-preview, .feedex-slap-thread, .feedex-slap-files, .feedex-slap-replies'))
+    .map((el) => comparable(el.textContent))
+    .join(' ');
+  if (bodyText) {
+    for (const desc of Array.from(root.querySelectorAll('.feedex-slap-preview-desc'))) {
+      const head = comparable(desc.textContent).replace(/…$/, '').slice(0, 80);
+      if (head.length >= 20 && bodyText.includes(head)) desc.remove();
+    }
+  }
+}
+
+/** 겹침을 비교할 수 있게 공백을 고른 소문자 글로 만든다. */
+function comparable(text: string | null | undefined): string {
+  return (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 function annotatePreviewCard(doc: Document, card: HTMLElement, href: string | null): void {

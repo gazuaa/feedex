@@ -24,6 +24,7 @@ import { useXAvatars } from '../client/xAvatars';
 import { isXStatusUrl } from '../shared/xFeed';
 import { isSlapMessageUrl } from '../shared/slapFeed';
 import { SlapLogo } from './SlapLogo';
+import { SlapAvatar } from './SlapAvatar';
 import { isCurrentSummary } from '../shared/aiSummary';
 import { t } from '../shared/i18n';
 import { deferRows } from '../client/mobileScrollRecovery';
@@ -43,19 +44,6 @@ function slapArticleDisplay(article: ArticleItem) {
   return { isSlap, slapReply, title, hideSummary, sender, avatar };
 }
 
-const SLAP_AVATAR_COLORS = ['bg-emerald-600', 'bg-sky-600', 'bg-violet-600', 'bg-amber-600', 'bg-rose-600', 'bg-teal-600', 'bg-indigo-600', 'bg-fuchsia-600'];
-
-/** Slap 메시지를 보낸 사람의 머리글자 동그라미. 같은 이름은 늘 같은 색이다. */
-function SlapAvatar({ name, className = '' }: { name: string | null; className?: string }) {
-  const label = (name || 'Slap').trim();
-  let hash = 0;
-  for (const char of label) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return (
-    <div aria-hidden="true" className={`feedex-slap-avatar shrink-0 rounded-full flex items-center justify-center font-bold text-white ${SLAP_AVATAR_COLORS[hash % SLAP_AVATAR_COLORS.length]} ${className}`}>
-      {Array.from(label)[0]?.toUpperCase()}
-    </div>
-  );
-}
 // 가까운 글의 이미지를 찾는 동안에는 사이트 로고를 보여 준다.
 export function FeedLogo({ article }: { article: ArticleItem }) {
   const [failed, setFailed] = useState(0);

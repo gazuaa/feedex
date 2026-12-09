@@ -628,6 +628,9 @@ try {
     assert.doesNotMatch(drawerHtml, /role="radio"[^>]*aria-label="(?:웹|Web)"/);
     assert.doesNotMatch(drawerHtml, /<h1[^>]*>/, 'duplicate leading chat title is hidden');
     assert.match(drawerHtml, /스레드 답글|Thread reply/);
+    // Slap 메시지는 대화처럼 보낸 사람을 머리글에 먼저 보여 주고, 아래 출처 줄은 되풀이하지 않는다.
+    assert.match(drawerHtml, /class="feedex-slap-head"[\s\S]*feedex-slap-avatar/);
+    assert.doesNotMatch(drawerHtml, /Slap · <span/);
     // 공유 링크 없는 짧은 메시지에는 요약 단추를 두지 않는다.
     assert.doesNotMatch(drawerHtml, /aria-label="(?:요약|Summary)"/);
 

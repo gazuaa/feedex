@@ -52,6 +52,7 @@ import { publicCoinDeskArticle, publicDeviceArticle } from '../shared/publicWebP
 import { isSlapMessageUrl, slapSharedUrl } from '../shared/slapFeed';
 import { extractSlapThreadLabel, upgradeSlapMarkup } from '../client/slapMarkup';
 import { SlapLogo } from './SlapLogo';
+import { SlapAvatar } from './SlapAvatar';
 import { isXStatusUrl } from '../shared/xFeed';
 import { xThreadPreview } from '../client/xThreadPreview';
 import { retryChallenged } from '../client/publicWebCopy';
@@ -1482,8 +1483,38 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
           {slapContextBar}
           {translationFeedback}
           {article.body_deferred && <div role="status" className="flex items-center gap-2 text-sm text-slate-400">{article.body_load_error ? <><span>{t('본문을 가져오지 못했습니다.', 'Could not load the text.')}</span><button className="text-emerald-500" onClick={() => onUpdateArticleFields(article.id, { body_load_error: false })}>{t('다시 시도', 'Try again')}</button></> : <><Loader2 size={16} className="animate-spin" /><span>{t('본문 불러오는 중…', 'Loading text…')}</span></>}</div>}
-          {/* 글 정보 머리글 */}
-          <div className={`space-y-3 border-b ${slapFeedActive ? 'pb-3.5' : 'pb-6'} border-slate-800/60`}>
+          {/* 글 정보 머리글. Slap 메시지는 대화처럼 보낸 사람을 먼저 보여 준다. */}
+          {slapFeedActive ? (
+            <div className="feedex-slap-head">
+              <div className="flex items-center gap-3 min-w-0">
+                <SlapAvatar name={article.author} className="h-10 w-10 text-base" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <span className={`truncate text-[15px] font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{article.author || 'Slap'}</span>
+                    <time
+                      dateTime={article.published_at}
+                      title={new Date(article.published_at).toLocaleString(locale(), { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      className="shrink-0 text-xs text-slate-400"
+                    >
+                      {formatRelativeTime(article.published_at)}
+                    </time>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 min-w-0 text-xs text-slate-400">
+                    <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                    <span className="truncate font-medium text-emerald-500">{article.feed_title}</span>
+                    {article.folder_name && <span className="truncate">· {article.folder_name}</span>}
+                    {slapReply && <span className="shrink-0">· ↳ {t('스레드 답글', 'Thread reply')}</span>}
+                  </div>
+                </div>
+              </div>
+              {!hideSlapTitle && (
+                <h1 className={`mt-3 text-xl sm:text-2xl font-bold leading-snug tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  {(showTranslation ? translation!.title : article.title).replace(/^↳\s*/, '')}
+                </h1>
+              )}
+            </div>
+          ) : (
+          <div className="space-y-3 border-b pb-6 border-slate-800/60">
             <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-medium">
               {article.feed_favicon ? (
                 <img
@@ -1522,21 +1553,16 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
               )}
             </div>
 
-            {/* X 대화 번역과 본문이 첫 줄과 겹치는 Slap 채팅은 큰 제목을 한 번 더 쓰지 않는다. */}
-            {!showingXTranslation && !hideSlapTitle && <h1
+            {/* X 대화 번역은 큰 제목을 한 번 더 쓰지 않는다. */}
+            {!showingXTranslation && <h1
               className={`text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight ${
                 isDark ? 'text-white' : 'text-slate-900'
               }`}
             >
               {showTranslation ? translation!.title : article.title}
             </h1>}
-            {hideSlapTitle && slapReply && (
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                <span>↳</span>
-                <span>{t('스레드 답글', 'Thread reply')}</span>
-              </div>
-            )}
           </div>
+          )}
 
           {/* 번역해서 보여 주는 중이라는 작은 표시. 누르면 원문으로 돌아간다. */}
           {showTranslation && <div role="status" className="feedex-translation-bar">
@@ -1633,11 +1659,12 @@ export const ArticleDrawer: React.FC<ArticleDrawerProps> = ({
 
           {/* 아래쪽 원문 기사 안내 */}
           <div
-            className={`mt-10 pt-6 border-t flex flex-wrap items-center justify-between gap-4 ${
+            className={`${slapFeedActive ? 'mt-6 pt-4' : 'mt-10 pt-6'} border-t flex flex-wrap items-center justify-between gap-4 ${
               isDark ? 'border-slate-800' : 'border-slate-200'
             }`}
           >
-            {slapPost ? (
+            {/* Slap 메시지 보기는 위 머리글에 채널이 이미 있어 아래 출처 줄을 되풀이하지 않는다. */}
+            {slapFeedActive ? <span aria-hidden="true" /> : slapPost ? (
               <div className="text-xs text-slate-400 inline-flex items-center gap-1.5 min-w-0">
                 <SlapLogo className="w-3.5 h-3.5 rounded-sm shrink-0" />
                 <span className="truncate">Slap · <span className="font-medium">{article.feed_title}</span></span>
