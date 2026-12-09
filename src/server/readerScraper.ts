@@ -28,12 +28,26 @@ export interface ScrapedArticleResult {
   leadImageUrl: string | null;
   scrapedFromWeb: boolean;
   originalPublishedAt: string | null;
+  /** 본문을 못 받았을 때 그 이유. 요약 실패를 사용자에게 짧게 알리는 데 쓴다. */
+  failure?: ReaderFailure;
+  status?: number;
+}
+
+export type ReaderFailure = 'paywall' | 'blocked' | 'missing' | 'http' | 'timeout' | 'unreachable' | 'empty' | 'invalid';
+// 여러 번 시도하며 생긴 이유 가운데 사용자에게 더 쓸모 있는 것을 남긴다.
+const FAILURE_RANK: ReaderFailure[] = ['paywall', 'blocked', 'missing', 'empty', 'http', 'timeout', 'unreachable', 'invalid'];
+
+/** 받은 페이지가 기사 대신 유료 안내나 확인·로그인 화면인지 본다. */
+export function readerPageProblem(html: string): 'paywall' | 'blocked' | null {
+  if (/"isAccessibleForFree"\s*:\s*(?:false|"false")/.test(html)) return 'paywall';
+  const title = /<title[^>]*>([^<]*)/i.exec(html)?.[1] || '';
+  return /security checkpoint|just a moment|verify you are human|access denied|sign in|log in/i.test(title) ? 'blocked' : null;
 }
 
 /** 읽을 수 있는 공개 기사 본문만 뽑는다. 확인 화면과 로그인 페이지는 절대 캐시하지 않는다. */
 export function extractReaderContent(html: string, url: string, fallbackHtml: string | null): ScrapedArticleResult | null {
   const { document } = parseHTML(html);
-  if (/security checkpoint|just a moment|verify you are human|access denied|sign in|log in/i.test(document.querySelector('title')?.textContent || '') || /"isAccessibleForFree"\s*:\s*false/.test(html)) return null;
+  if (/security checkpoint|just a moment|verify you are human|access denied|sign in|log in/i.test(document.querySelector('title')?.textContent || '') || /"isAccessibleForFree"\s*:\s*(?:false|"false")/.test(html)) return null;
   const leadImageUrl = extractPreviewImage(html, url);
   const originalPublishedAt = extractOriginalPublishedAt(html, url) || extractOriginalPublishedAt(fallbackHtml, url);
   const titles = pageTitles(document);
@@ -65,12 +79,18 @@ export function extractReaderContent(html: string, url: string, fallbackHtml: st
 }
 
 export async function scrapeFullArticle(url: string, fallbackHtml: string | null, _title: string, env?: Pick<Env, 'BROWSER'>, phone = false): Promise<ScrapedArticleResult> {
-  const unavailable = (): ScrapedArticleResult => ({ fullContentHtml: null, leadImageUrl: null, scrapedFromWeb: false, originalPublishedAt: extractOriginalPublishedAt(fallbackHtml, url) });
+  let failure: ReaderFailure | undefined, status: number | undefined;
+  const note = (next: ReaderFailure, code?: number) => {
+    if (!failure || FAILURE_RANK.indexOf(next) < FAILURE_RANK.indexOf(failure)) { failure = next; status = code; }
+  };
+  const noteError = (error: unknown) => note(error instanceof Error && /timeout|abort/i.test(error.name) ? 'timeout' : 'unreachable');
+  const unavailable = (): ScrapedArticleResult => ({ fullContentHtml: null, leadImageUrl: null, scrapedFromWeb: false, originalPublishedAt: extractOriginalPublishedAt(fallbackHtml, url), failure: failure ?? 'empty', status });
   const extracted = (html: string, resolvedUrl: string) => {
     const result = extractReaderContent(html, resolvedUrl, fallbackHtml);
-    return result?.fullContentHtml ? { ...result, fullContentHtml: READER_BODY_VERSION + result.fullContentHtml } : null;
+    if (!result?.fullContentHtml) { note(readerPageProblem(html) ?? 'empty'); return null; }
+    return { ...result, fullContentHtml: READER_BODY_VERSION + result.fullContentHtml };
   };
-  try { publicPageUrl(url); } catch { return unavailable(); }
+  try { publicPageUrl(url); } catch { note('invalid'); return unavailable(); }
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FeedEx/1.0)', Accept: 'text/html,application/xhtml+xml' },
@@ -79,14 +99,17 @@ export async function scrapeFullArticle(url: string, fallbackHtml: string | null
     if (res.ok && res.headers.get('x-vercel-mitigated') !== 'challenge' && res.headers.get('cf-mitigated') !== 'challenge') {
       const result = extracted((await res.text()).slice(0, 2_000_000), publicPageUrl(res.url || url));
       if (result) return result;
-    } else await res.body?.cancel();
-  } catch { /* 아래의 공개 브라우저 렌더링 페이지를 시도한다. */ }
+    } else {
+      note(res.ok || [401, 403, 429].includes(res.status) ? 'blocked' : [404, 410].includes(res.status) ? 'missing' : 'http', res.ok ? undefined : res.status);
+      await res.body?.cancel();
+    }
+  } catch (error) { noteError(error); /* 아래의 공개 브라우저 렌더링 페이지를 시도한다. */ }
   if (env?.BROWSER) {
     try {
       const page = await renderPage(url, env, 'article', phone);
       const result = extracted(page.html, page.url);
       if (result) return result;
-    } catch { /* 실제 피드 본문이나 조치할 수 있는 오류를 남긴다. */ }
+    } catch (error) { noteError(error); /* 실제 피드 본문이나 조치할 수 있는 오류를 남긴다. */ }
   }
   try {
     const page = await fetchPublicWebPage(url, { timeoutMs: 8_000 });
@@ -94,6 +117,6 @@ export async function scrapeFullArticle(url: string, fallbackHtml: string | null
       const result = extracted(page.html, page.url);
       if (result) return result;
     }
-  } catch { /* 웹 보기와 같은 공개 사본도 받지 못했다. */ }
+  } catch (error) { noteError(error); /* 웹 보기와 같은 공개 사본도 받지 못했다. */ }
   return unavailable();
 }

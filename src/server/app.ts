@@ -34,7 +34,7 @@ import { lang, t } from '../shared/i18n';
 import { articleSummary, articleSummaryColumn, saveArticleSummary } from './articleSummaries';
 import { clearOpmlFailure, listOpmlFailures, recordOpmlFailure } from './opmlFailures';
 import { fetchAndParseFeed, parseXmlFeedContent, parseOpml, generateOpml, type ParsedFeed } from './rssParser';
-import { READER_FALLBACK_MARK, readerBodyNeedsRefresh, realFullContent, scrapeFullArticle } from './readerScraper';
+import { READER_FALLBACK_MARK, readerBodyNeedsRefresh, realFullContent, scrapeFullArticle, type ReaderFailure } from './readerScraper';
 import { checkEmbeddable } from './framing';
 import { fetchWebView } from './webView';
 import { fetchPreviewImage } from './previewImage';
@@ -1623,15 +1623,33 @@ app.post('/api/articles/:id/reader-view', async (c) => {
 });
 
 // 번역과 요약은 같은 리더 본문을 쓴다. 예전 미리보기는 원문에서 한 번 다시 받는다.
-async function readerBodyForArticleTools(env: Env, article: { id: string; url: string; title: string; content_html: string | null; full_content_html: string | null }, phone: boolean) {
+async function readerBodyForArticleTools(env: Env, article: { id: string; url: string; title: string; content_html: string | null; full_content_html: string | null }, phone: boolean, why?: { failure?: ReaderFailure; status?: number }) {
   const targetUrl = articleTargetUrl(article);
   if (xStatusUrl(targetUrl) || isSlapMessageUrl(targetUrl)) return null;
   const cached = realFullContent(article.full_content_html);
   if (cached && !readerBodyNeedsRefresh(cached)) return cached;
-  const { fullContentHtml } = await scrapeFullArticle(targetUrl, isSlapMessageUrl(article.url) ? null : article.content_html, article.title, env, phone);
+  const { fullContentHtml, failure, status } = await scrapeFullArticle(targetUrl, isSlapMessageUrl(article.url) ? null : article.content_html, article.title, env, phone);
   if (fullContentHtml) await env.DB.prepare('UPDATE articles SET full_content_html=? WHERE id=? AND full_content_html IS ?')
     .bind(fullContentHtml, article.id, article.full_content_html).run();
+  else if (why) Object.assign(why, { failure, status });
   return fullContentHtml;
+}
+
+/** 원문 본문을 못 받은 이유를 한 문장으로 알린다. 앱이 원문 화면 글을 보냈는지에 따라 유료 기사 안내를 달리한다. */
+function readerFailureText(failure: ReaderFailure | undefined, status: number | undefined, sentPage: boolean) {
+  switch (failure) {
+    case 'paywall': return sentPage
+      ? t('유료 기사라 원문 화면에도 본문 일부만 보여요. 원문 화면에서 로그인한 뒤 다시 시도해 주세요.', 'This is a paywalled article and the original view shows only part of it. Sign in there and try again.')
+      : t('유료 기사라 서버는 앞부분만 받을 수 있어요. 맥·윈도우 앱의 웹 보기에서 로그인하면 요약할 수 있어요.', 'This is a paywalled article, so the server only gets the preview. Sign in from web view in the Mac or Windows app to summarize it.');
+    case 'blocked': return t(`사이트가 feedex 서버의 접속을 막았어요${status ? ` (HTTP ${status})` : ''}.`, `The site blocked feedex's server${status ? ` (HTTP ${status})` : ''}.`);
+    case 'missing': return t(`원문 페이지가 없어요 (HTTP ${status ?? 404}).`, `The original page no longer exists (HTTP ${status ?? 404}).`);
+    case 'http': return t(`원문 사이트가 오류를 돌려줬어요${status ? ` (HTTP ${status})` : ''}.`, `The original site returned an error${status ? ` (HTTP ${status})` : ''}.`);
+    case 'timeout': return t('원문 사이트가 너무 늦게 응답했어요.', 'The original site took too long to respond.');
+    case 'unreachable': return t('원문 사이트에 연결하지 못했어요.', 'Could not connect to the original site.');
+    case 'invalid': return t('요약할 수 없는 주소예요.', 'This address cannot be summarized.');
+    case 'empty': return t('원문에서 기사 본문을 찾지 못했어요.', 'Could not find the article text on the original page.');
+    default: return t('요약할 본문이 너무 짧아요.', 'The article text is too short to summarize.');
+  }
 }
 
 // 글 번역. 웹·리더 보기에서는 기사 본문을, 피드 보기에서는 피드 본문을 번역한다.
@@ -1886,7 +1904,8 @@ app.post('/api/articles/:id/summarize', async (c) => {
     if (samePost || !owner) await saveSummary(variant, result.summary);
     return c.json({ aiSummary: result.summary, cached: false });
   }
-  const full = await readerBodyForArticleTools(c.env, article, body.phone === true);
+  const why: { failure?: ReaderFailure; status?: number } = {};
+  const full = await readerBodyForArticleTools(c.env, article, body.phone === true, why);
   const fullText = summaryText(full || '');
   // 맥·윈도우 앱이 로그인한 원문 화면에서 읽어 보낸 본문. 유료 기사처럼 서버가 앞부분만 받을 때 쓴다.
   const pageText = typeof body.pageText === 'string'
@@ -1895,7 +1914,7 @@ app.post('/api/articles/:id/summarize', async (c) => {
   const source = usePage || fullText ? 'full' : 'feed';
   const text = (usePage ? pageText : fullText) || summaryText(article.content_html || '') || summaryText(article.summary || '');
   if (text.length < 65) {
-    return c.json({ error: t('요약할 기사 본문을 충분히 가져오지 못했어요. 원문을 확인해 주세요.', "Could not load enough of the article to summarize it. Check the original.") }, 422);
+    return c.json({ error: readerFailureText(why.failure, why.status, typeof body.pageText === 'string') }, 422);
   }
   const variant = `summary:${language}:${source}`;
   const cached = body.force ? null : await ownSummary(variant);
