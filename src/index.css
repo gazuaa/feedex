@@ -4,6 +4,10 @@
 html { --feedex-background: #f8fafc; --feedex-panel: #fff; --feedex-text: #0f172a; --feedex-muted: #475569; --feedex-border: #cbd5e1; background: var(--feedex-background); color-scheme: light; }
 html.dark { --feedex-background: #020617; --feedex-panel: #0f172a; --feedex-text: #f1f5f9; --feedex-muted: #94a3b8; --feedex-border: #334155; color-scheme: dark; }
 :root { --feedex-article-font: 1rem; --feedex-text-scale: 1; }
+/* 위쪽 안전 여백은 모두 --safe-top으로 받는다. JYK Studio 앱처럼 다른 페이지 안(iframe)에 열리면
+   iOS가 바깥 화면의 상태바 높이를 그대로 넘겨줘서 위가 한 번 더 비었다. 안에 열렸을 때만 0으로 둔다. */
+:root { --safe-top: env(safe-area-inset-top, 0px); }
+html.in-frame { --safe-top: 0px; }
 body { margin: 0; min-height: 100dvh; background: var(--feedex-background); color: var(--feedex-text); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 /* 한국어는 낱말 가운데서 줄을 바꾸지 않는다. 띄어쓰기 없이 긴 글자(주소 등)는 넘칠 때만 끊는다. */
 body { word-break: keep-all; overflow-wrap: break-word; }
@@ -78,7 +82,7 @@ html.dark .feedex-block-bar .feedex-filter-chip:is([data-active], [aria-pressed=
   .feedex-block-bar .feedex-filter-chip { flex: 1 1 auto; gap: 4px; padding-inline: 7px; }
 }
 .feedex-block-empty { padding: 64px 24px; text-align: center; color: var(--feedex-muted); font-size: 13px; line-height: 1.8; }
-.feedex-block-overlay { position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #02061780; }
+.feedex-block-overlay { position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; padding: max(12px, var(--safe-top)) 12px max(12px, env(safe-area-inset-bottom)); background: #02061780; }
 .feedex-block-dialog { position: relative; inset: auto; display: flex; flex-direction: column; margin: 0; padding: 0; width: min(600px, 100%); max-height: min(850px, 94dvh); border: 1px solid var(--feedex-border); border-radius: 20px; background: var(--feedex-panel); color: var(--feedex-text); box-shadow: 0 24px 80px #0004; overflow: hidden; }
 .feedex-block-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px; border-bottom: 1px solid var(--feedex-border); }
 .feedex-block-heading h2 { font-size: 17px; font-weight: 700; }
@@ -118,7 +122,7 @@ html.dark .feedex-block-empty button, html.dark .feedex-block-rule-actions butto
 @media (min-width: 1024px) { .feedex-notice { bottom: 24px; } }
 /* 데스크톱 앱에서 원문이 열리면 목록 아래에 알림을 띄운다. 목록 쪽 공간이 부족한 창에서는 원문 위쪽에 띄운다. */
 .feedex-notice[data-native] { left: calc(var(--feedex-native-left, 100vw) / 2); max-width: min(420px, calc(var(--feedex-native-left, 100vw) - 32px)); }
-html[data-feedex-native-notice-above] .feedex-notice[data-native] { top: max(8px, env(safe-area-inset-top)); bottom: auto; }
+html[data-feedex-native-notice-above] .feedex-notice[data-native] { top: max(8px, var(--safe-top)); bottom: auto; }
 .feedex-context-menu { position: fixed; z-index: 200; min-width: 210px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--feedex-border); border-radius: 13px; background: var(--feedex-panel); color: var(--feedex-text); box-shadow: 0 12px 38px #0003; }
 .feedex-context-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 7px 11px; border-radius: 8px; text-align: left; font-size: 13px; cursor: pointer; outline: none; }
 .feedex-context-menu > button > svg { flex: 0 0 auto; }
@@ -240,7 +244,7 @@ html.dark .feedex-setting-link:not([data-quiet]) { color: #34d399; }
 .feedex-setting-label { display: flex; align-items: center; gap: 10px; }
 .feedex-setting-label > svg { flex-shrink: 0; color: var(--feedex-muted); }
 .feedex-setting-label > span { min-width: 0; }
-.feedex-desktop-settings-panel { max-height: calc(100dvh - 96px - env(safe-area-inset-top)); overflow-y: auto; }
+.feedex-desktop-settings-panel { max-height: calc(100dvh - 96px - var(--safe-top)); overflow-y: auto; }
 .feedex-text-size-control { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--feedex-border); border-radius: 12px; color: var(--feedex-text); }
 .feedex-text-size-control > button { display: flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 4px 8px; border-radius: 9px; cursor: pointer; }
 .feedex-text-size-control > button:hover { background: var(--feedex-background); }
@@ -351,21 +355,21 @@ html.dark .feedex-reader-more-menu > button[aria-pressed="true"] { color: #34d39
   .feedex-workspace[data-resizing] * { cursor: col-resize !important; user-select: none !important; }
 }
 .feedex-sidebar-footer { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
-.feedex-header { padding-top: calc(.875rem + env(safe-area-inset-top)); }
+.feedex-header { padding-top: calc(.875rem + var(--safe-top)); }
 @media (max-width: 639px) {
   /* 피드 추가 시트는 휴대폰 화면을 채운다. 노치와 홈 막대를 피한다. */
-  .feedex-discover-header { padding-top: calc(.75rem + env(safe-area-inset-top)); }
+  .feedex-discover-header { padding-top: calc(.75rem + var(--safe-top)); }
   .feedex-discover-body { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
 }
-.feedex-login { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.feedex-login { padding-top: var(--safe-top); padding-bottom: env(safe-area-inset-bottom); }
 .feedex-reader { padding-bottom: env(safe-area-inset-bottom); }
-.feedex-reader-toolbar { padding-top: calc(.75rem + env(safe-area-inset-top)); }
-aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.feedex-reader-toolbar { padding-top: calc(.75rem + var(--safe-top)); }
+aside.fixed { padding-top: var(--safe-top); padding-bottom: env(safe-area-inset-bottom); }
 .feedex-install-app { padding: 14px 16px; border: 1px solid var(--feedex-border); border-radius: 16px; background: var(--feedex-background); }
 .feedex-install-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; background: #10b9811a; color: #10b981; }
 .feedex-install-notice { margin-bottom: 14px; padding: 10px 14px; border: 1px solid #f59e0b66; border-radius: 12px; background: #f59e0b1a; font-size: 13px; line-height: 1.6; }
 .feedex-install-dialog .feedex-install-notice { color: var(--feedex-text); }
-.feedex-install-dialog { margin: auto; width: min(460px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; padding: 28px; border: 1px solid var(--feedex-border); border-radius: 24px; background: var(--feedex-panel); color: var(--feedex-text); box-shadow: 0 24px 80px #0007; }
+.feedex-install-dialog { margin: auto; width: min(460px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem - var(--safe-top) - env(safe-area-inset-bottom)); overflow-y: auto; padding: 28px; border: 1px solid var(--feedex-border); border-radius: 24px; background: var(--feedex-panel); color: var(--feedex-text); box-shadow: 0 24px 80px #0007; }
 .feedex-install-dialog p { color: var(--feedex-muted); }
 .feedex-install-dialog::backdrop { background: #020617b3; backdrop-filter: blur(4px); }
 .feedex-install-dialog img { border-radius: 12px; }
@@ -377,8 +381,8 @@ aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-ar
 .feedex-install-address button { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 8px; color: #10b981; font-size: 12px; }
 .feedex-install-address > p { margin-top: 8px; font-size: 12px; line-height: 1.6; }
 @media (max-width: 1023px) {
-  :root { --feedex-mobile-header-height: calc(87px + env(safe-area-inset-top)); }
-  :root:has(.feedex-mobile-sync-status) { --feedex-mobile-header-height: calc(107px + env(safe-area-inset-top)); }
+  :root { --feedex-mobile-header-height: calc(87px + var(--safe-top)); }
+  :root:has(.feedex-mobile-sync-status) { --feedex-mobile-header-height: calc(107px + var(--safe-top)); }
   .feedex-workspace-main { position: relative; }
   /*
    * 실제 고정 뷰포트를 채운다. inset: 0과 따로 준 100dvh 높이를 함께 쓰면
@@ -396,7 +400,7 @@ aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-ar
   .feedex-pull-refresh > svg { flex-shrink: 0; color: #10b981; }
   .feedex-sidebar { display: none; }
   .feedex-mobile-library [data-feed-id], .feedex-mobile-library [data-folder-id], .feedex-web-status { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-  .feedex-mobile-header { position: relative; z-index: 3; flex-shrink: 0; padding: calc(4px + env(safe-area-inset-top)) 16px 6px; background: var(--feedex-mobile-surface); border-bottom: 1px solid var(--feedex-mobile-line); transition: transform .2s ease, opacity .2s ease, visibility .2s; }
+  .feedex-mobile-header { position: relative; z-index: 3; flex-shrink: 0; padding: calc(4px + var(--safe-top)) 16px 6px; background: var(--feedex-mobile-surface); border-bottom: 1px solid var(--feedex-mobile-line); transition: transform .2s ease, opacity .2s ease, visibility .2s; }
   .feedex-mobile-header[data-scroll-hidden] { transform: translateY(-100%); opacity: 0; visibility: hidden; pointer-events: none; }
   .feedex-mobile-heading { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 4px; }
   .feedex-mobile-heading h1 { min-width: 0; flex: 1; margin: 0; font-size: 20px; font-weight: 750; line-height: 1.25; letter-spacing: -.6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -526,15 +530,15 @@ aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-ar
    * 상단 막대는 본문 위에 떠 있다. 나타나고 사라져도 본문 자리는 그대로이고, 접히면 안전 영역 띠만 남아서
    * 글이 상태 표시줄 아래로 스크롤되지 않는다. 높이는 --feedex-reader-top-height(ArticleDrawer가 잰다).
    */
-  .feedex-mobile-reader-top { display: flex; align-items: center; justify-content: space-between; position: absolute; inset: 0 0 auto; z-index: 4; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px; border-bottom: 1px solid var(--feedex-mobile-line); background: var(--feedex-mobile-surface); transition: transform .2s ease; }
+  .feedex-mobile-reader-top { display: flex; align-items: center; justify-content: space-between; position: absolute; inset: 0 0 auto; z-index: 4; gap: 6px; padding: calc(6px + var(--safe-top)) 10px 6px; border-bottom: 1px solid var(--feedex-mobile-line); background: var(--feedex-mobile-surface); transition: transform .2s ease; }
   .feedex-mobile-reader-top > * { transition: opacity .15s ease; }
-  .feedex-mobile-reader-top[data-scroll-hidden] { transform: translateY(calc(env(safe-area-inset-top) - 100%)); }
+  .feedex-mobile-reader-top[data-scroll-hidden] { transform: translateY(calc(var(--safe-top) - 100%)); }
   .feedex-mobile-reader-top[data-scroll-hidden] > * { opacity: 0; }
   .feedex-mobile-body-modes { display: flex; padding: 3px; border-radius: 20px; background: var(--feedex-mobile-raised); }
   .feedex-mobile-body-modes button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 50px; height: 32px; padding: 0 8px; border-radius: 17px; color: var(--feedex-mobile-muted); font-size: 10.5px; }
   .feedex-mobile-body-modes button[aria-checked=true] { color: #059669; background: var(--feedex-mobile-surface); box-shadow: 0 1px 5px #0001; }
   .feedex-reader-menu-backdrop { position: absolute; inset: 0; z-index: 62; }
-  .feedex-mobile-reader-menu { position: absolute; z-index: 63; right: 10px; top: var(--feedex-reader-top-height, calc(50px + env(safe-area-inset-top))); width: 220px; border: 1px solid var(--feedex-mobile-line); border-radius: 20px; padding: 8px; background: var(--feedex-mobile-surface); box-shadow: 0 8px 30px #0003; }
+  .feedex-mobile-reader-menu { position: absolute; z-index: 63; right: 10px; top: var(--feedex-reader-top-height, calc(50px + var(--safe-top))); width: 220px; border: 1px solid var(--feedex-mobile-line); border-radius: 20px; padding: 8px; background: var(--feedex-mobile-surface); box-shadow: 0 8px 30px #0003; }
   .feedex-mobile-share-menu { max-height: calc(100dvh - 150px - env(safe-area-inset-bottom)); overflow-y: auto; }
   .feedex-mobile-assist-menu { top: auto; right: 20px; bottom: calc(78px + env(safe-area-inset-bottom)); }
   .feedex-mobile-reader-menu > button, .feedex-mobile-reader-menu > a { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 8px 12px; font-size: 13px; }
@@ -654,17 +658,17 @@ aside.fixed { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-ar
    * 원본 사이트는 안전 영역 아래에서 시작해 막대가 그 위를 덮는다.
    */
   /* 사이트는 화면 맨 아래까지 이어지고 접힌 알약은 그 위에 뜬다. 사본은 문서 끝에 여백을 넣어(WEB_DOCK_SPACE) 마지막 글이 가리지 않는다. */
-  .feedex-web-view { --feedex-web-status-height: 28px; position: relative; padding-top: env(safe-area-inset-top); }
+  .feedex-web-view { --feedex-web-status-height: 28px; position: relative; padding-top: var(--safe-top); }
   .feedex-web-status { position: absolute; z-index: 3; left: 0; right: 0; top: var(--feedex-reader-top-height, 58px); box-sizing: border-box; height: var(--feedex-web-status-height); background: var(--feedex-mobile-surface); transition: transform .2s ease; }
   .feedex-web-status > div { min-height: 27px; }
   .feedex-web-status > div > div > * { padding-block: 4px; }
   .feedex-web-status[data-scroll-hidden] { transform: translateY(calc(-100% - var(--feedex-reader-top-height, 58px))); }
-  .feedex-web-view > .feedex-web-status:first-child + [data-native-article] { margin-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - env(safe-area-inset-top)); }
+  .feedex-web-view > .feedex-web-status:first-child + [data-native-article] { margin-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - var(--safe-top)); }
   /* 글 화면 머리줄 아래 자리는 바깥 여백이 아니라 요약 칸의 안쪽 여백으로 둔다. 웹 보기 틀은 투명해서, 머리줄이 숨으면
      바깥 여백 자리로 뒤에 깔린 목록 머리줄이 비쳐 보였다. */
-  :is(.feedex-web-view, .feedex-web-page) > .feedex-web-summary { --feedex-summary-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - env(safe-area-inset-top)); padding-top: calc(var(--feedex-summary-top) + 12px); max-height: calc(40% + var(--feedex-summary-top)); }
-  :is(.feedex-web-view, .feedex-web-page) > .feedex-translation-feedback:first-child { margin-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - env(safe-area-inset-top) + 6px); }
-  .feedex-web-view > :is([data-web-loading], .feedex-web-fill) { padding-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - env(safe-area-inset-top)); }
+  :is(.feedex-web-view, .feedex-web-page) > .feedex-web-summary { --feedex-summary-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - var(--safe-top)); padding-top: calc(var(--feedex-summary-top) + 12px); max-height: calc(40% + var(--feedex-summary-top)); }
+  :is(.feedex-web-view, .feedex-web-page) > .feedex-translation-feedback:first-child { margin-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - var(--safe-top) + 6px); }
+  .feedex-web-view > :is([data-web-loading], .feedex-web-fill) { padding-top: calc(var(--feedex-reader-top-height, 58px) + var(--feedex-web-status-height) - var(--safe-top)); }
 
   .feedex-web-pager { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
   .feedex-web-pager::-webkit-scrollbar { display: none; }
@@ -887,7 +891,7 @@ html:not(.dark) .feedex-login [class*="border-slate-8"] { border-color: var(--fe
 .feedex-x-post .feedex-x-text { font-size: calc(15px * var(--feedex-text-scale, 1)); }
 
 .feedex-block-preview-meta{display:flex;flex-wrap:wrap;gap:4px 12px}.feedex-block-preview-meta time{white-space:nowrap}
-@media(max-width:1023px){.feedex-linked-post-header{padding-top:calc(12px + env(safe-area-inset-top))}}
+@media(max-width:1023px){.feedex-linked-post-header{padding-top:calc(12px + var(--safe-top))}}
 
 .feedex-block-tag{display:inline-flex;flex-shrink:0;align-items:center;vertical-align:middle;padding:1px 6px;border:1px solid #fdba74;border-radius:5px;background:#fff7ed;color:#9a3412;font-size:10px;font-weight:600;line-height:16px;white-space:nowrap}html.dark .feedex-block-tag{border-color:#92400e;background:#78350f55;color:#fcd34d}
 

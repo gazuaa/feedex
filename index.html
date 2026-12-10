@@ -8,6 +8,8 @@
     <meta name="theme-color" content="#020617" />
     <script>
       try {
+        // 다른 페이지 안(iframe)에 열렸으면 위쪽 안전 여백을 0으로 둔다(src/index.css의 --safe-top).
+        if (window.self !== window.top) document.documentElement.classList.add('in-frame');
         // 시스템을 고른 경우 처음 그릴 때부터 기기 모드를 따라 깜빡임이 없게 한다.
         const saved = localStorage.getItem('sfeed:theme');
         const theme = saved === 'light' ? 'light' : saved === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : 'dark';

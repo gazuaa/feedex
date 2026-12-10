@@ -137,7 +137,7 @@ export function openPhotoViewer(rawUrls: string[], startIndex = 0) {
 
   // 홈 화면 앱에서는 화면 위쪽 상태 표시줄·노치 아래로 닫기 단추를 내린다.
   const header = document.createElement('div');
-  header.style.cssText = 'height:calc(52px + env(safe-area-inset-top));box-sizing:border-box;padding:env(safe-area-inset-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;background:linear-gradient(to bottom,rgba(2,6,23,0.75),transparent);z-index:2';
+  header.style.cssText = 'height:calc(52px + var(--safe-top));box-sizing:border-box;padding:var(--safe-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;background:linear-gradient(to bottom,rgba(2,6,23,0.75),transparent);z-index:2';
 
   const counter = document.createElement('span');
   counter.setAttribute('data-photo-counter', '');
@@ -199,7 +199,7 @@ export function openPhotoViewer(rawUrls: string[], startIndex = 0) {
     stage.style.alignItems = zoomed ? 'flex-start' : 'center';
     img.style.cssText = zoomed
       ? 'width:min(94vw,1080px);max-width:none;max-height:none;height:auto;border-radius:8px;cursor:zoom-out;margin:0 auto;display:block'
-      : 'max-width:min(92vw,1200px);max-height:calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:auto;height:auto;object-fit:contain;border-radius:8px;cursor:zoom-in;display:block';
+      : 'max-width:min(92vw,1200px);max-height:calc(100dvh - 84px - var(--safe-top) - env(safe-area-inset-bottom));width:auto;height:auto;object-fit:contain;border-radius:8px;cursor:zoom-in;display:block';
     pinch?.reset();
     zoomBtn.textContent = zoomed ? t('화면 맞춤', "Fit to screen") : t('확대 보기', "Zoom in");
     if (urls.length > 1) {
