@@ -340,10 +340,18 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('pageshow', shown);
   }, [user?.id]);
 
+  // 검색어를 바꾸면 결과는 150ms 뒤에야 받기 시작한다. 그 사이 옛 목록이 맨 위로 올라가 있어도, 결과가 그려질 때
+  // 기억해 둔 행이나 스크롤 이벤트가 옛 자리로 되돌릴 수 있어 결과가 아래에서 시작했다(사용자 신고 2026-12-11).
+  // 그래서 사용자가 검색어를 바꾸면 그 결과가 처음 그려질 때 한 번 더 맨 위로 보낸다.
+  const topOnSearchResults = useRef(false);
+  const shownSearchQuery = useRef(searchQuery);
   useLayoutEffect(() => {
+    const searchChanged = shownSearchQuery.current !== searchQuery;
+    shownSearchQuery.current = searchQuery;
     if (pendingScroll.current === null) {
       suppressScrollRead(articleListRef.current);
       articleListRef.current?.scrollTo({ top: 0 });
+      if (searchChanged) topOnSearchResults.current = true;
     }
   }, [activeScope, activeFolderId, activeFeedId, unreadOnly, savedOnly, searchQuery, articleSort]);
 
@@ -721,7 +729,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const list = articleListRef.current;
     if (!listMounted || !list) return;
-    const drop = () => { pendingScroll.current = null; };
+    const drop = () => { pendingScroll.current = null; topOnSearchResults.current = false; };
     list.addEventListener('touchstart', drop, { passive: true });
     list.addEventListener('wheel', drop, { passive: true });
     return () => { list.removeEventListener('touchstart', drop); list.removeEventListener('wheel', drop); };
@@ -735,6 +743,16 @@ export const App: React.FC = () => {
     if (list && Math.abs(list.scrollTop - pendingScroll.current) >= 1) list.scrollTo({ top: pendingScroll.current });
     pendingScroll.current = null;
   }, [articles, loadingArticles, mobileSidebarOpen, selectedArticleId, buildArticleQuery]);
+
+  // 검색 결과가 처음 그려지는 순간(위 topOnSearchResults 참고). 검색어가 아직 확정되지 않았거나 결과를 받는 중이면 기다린다.
+  useLayoutEffect(() => {
+    if (!topOnSearchResults.current || loadingArticles || pendingScroll.current !== null) return;
+    if (committedSearch.trim() !== searchQuery.trim() || displayedArticleQuery.current !== buildArticleQuery().toString()) return;
+    topOnSearchResults.current = false;
+    const list = articleListRef.current;
+    forgetListAnchor();
+    if (list && list.scrollTop >= 1) { suppressScrollRead(list); list.scrollTo({ top: 0 }); }
+  }, [visibleArticles, loadingArticles, committedSearch, searchQuery, buildArticleQuery, forgetListAnchor]);
 
   useLayoutEffect(() => {
     if (!refreshScroll || loadingArticles) return;
