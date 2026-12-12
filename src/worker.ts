@@ -6,6 +6,7 @@ import { generatedRss, refreshStoredFeeds, storedFeedColumns, type RefreshProgre
 import { pauseSupported } from './server/feedPause';
 import { checkFeedPublicationDates } from './server/articlePublication';
 import { backfillXFeeds } from './server/xBackfill';
+import { backfillFromFeedly } from './server/feedlyHistoryJob';
 import { refreshQueryStats } from './server/queryStats';
 import { ARTICLE_IMAGE_PATH, SLAP_ASSET_PATH, serveArticleImage, servePageAsset, serveSlapAsset } from './server/pageAssets';
 import { SLAP_FEED_PREFIX } from './shared/slapFeed';
@@ -95,6 +96,8 @@ export default {
     const refreshed = await step('피드 새로고침', () => refreshStoredFeeds(env, feeds, progress));
     // 최신 글 수집이 끝난 뒤에만 과거 글을 조금씩 채운다.
     if (regular && x && refreshed !== undefined && !progress.xRateLimited) await step('X 예전 글 채우기', () => backfillXFeeds(env.DB, 2));
+    // 새로 구독한 피드의 과거 글을 Feedly에서 조금씩 받는다. 실패해도 다른 예약 작업에는 영향이 없다.
+    await step('Feedly 과거 글 채우기', () => backfillFromFeedly(env));
     if (regular) {
       await step('발행일 확인', () => checkFeedPublicationDates(env.DB, feeds.map((feed) => feed.id)));
       await step('동기화 기록 정리', () => pruneReaderChanges(env.DB));

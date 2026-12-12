@@ -20,6 +20,7 @@ import { normalizeFeedUrl } from '../shared/feedDiscovery';
 import { xRoutes } from './xConnection';
 import { slapRoutes } from './slapRoutes';
 import { feedHistoryRoutes } from './feedHistory';
+import { feedlyHistorySummary } from './feedlyHistory';
 import { fetchXOlderPage, providers as xProviders, XFeedError, xOlderPage } from './xFeed';
 import { fetchXProfileCard } from './xProfileCard';
 import { mirrorStatuses, staleXAccounts } from './xMirrorHealth';
@@ -1955,6 +1956,18 @@ function validOpmlItem(item: OpmlFeed | undefined): item is OpmlFeed {
     (item.htmlUrl == null || typeof item.htmlUrl === 'string') &&
     (item.folderName == null || typeof item.folderName === 'string'));
 }
+
+// Feedly 과거 글 채우기 진행 상황. 부르는 김에 이 사람의 새 구독을 대기열에 올린다.
+app.get('/api/feedly-history', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  try {
+    return c.json(await feedlyHistorySummary(c.env.DB, c.get('user').id, c.env.OWNER_EMAIL));
+  } catch (error) {
+    // 부가 기능이다. 실패하면 화면에서 진행 표시만 숨긴다.
+    console.warn('Feedly history summary failed', error instanceof Error ? error.message : error);
+    return c.json({ total: 0, done: 0, active: 0, failed: 0, added: 0, pausedUntil: null });
+  }
+});
 
 app.get('/api/opml/failures', async (c) => {
   c.header('Cache-Control', 'no-store');

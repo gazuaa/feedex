@@ -38,7 +38,7 @@ function advance(state: State, feed: Feed, next: HistorySource | null, sourceLim
 async function hash(value: string) { const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)); return Array.from(new Uint8Array(bytes).slice(0, 12), n => n.toString(16).padStart(2, '0')).join(''); }
 
 /** RSS guid와 공개 목록 주소를 함께 비교한다. 기존 글의 읽음·저장 상태는 건드리지 않는다. */
-async function reconcile(env: Env, feedId: string, articles: ParsedArticle[]) {
+export async function reconcile(env: Env, feedId: string, articles: ParsedArticle[]) {
   const known = new Map<string, string>();
   const values = [...new Set(articles.flatMap(article => [...historyUrlVariants(article.url), article.guid]))];
   for (let offset = 0; offset < values.length; offset += 40) {

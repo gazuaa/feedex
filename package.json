@@ -15,6 +15,7 @@
     "db:migrate:local": "wrangler d1 execute sfeed --local --file=./migrations/0001_schema.sql && wrangler d1 execute sfeed --local --file=./migrations/0002_reader_sync.sql && wrangler d1 execute sfeed --local --file=./migrations/0009_feed_refresh_state.sql",
     "db:migrate:remote": "wrangler d1 execute sfeed --remote --file=./migrations/0001_schema.sql && wrangler d1 execute sfeed --remote --file=./migrations/0002_reader_sync.sql && wrangler d1 execute sfeed --remote --file=./migrations/0009_feed_refresh_state.sql",
     "test:feedly": "node --test scripts/verify-feedly-import.mjs",
+    "test:feedly-history": "node --experimental-strip-types --no-warnings scripts/verify-feedly-history.mjs",
     "import:feedly:sync": "node scripts/sync-feedly-history.mjs",
     "test:counts": "node scripts/verify-sidebar-counts.mjs",
     "test:real-feeds": "node scripts/verify-real-feeds.mjs",

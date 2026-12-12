@@ -3,6 +3,7 @@ import { Loader2, Upload } from 'lucide-react';
 import { apiRequest } from '../client/api';
 import type { OpmlFeed, OpmlImportFailure, OpmlImportResult } from '../shared/opml';
 import { SavedOpmlFailures } from './SavedOpmlFailures';
+import { FeedlyHistoryStatus } from './FeedlyHistoryStatus';
 import { importPause, importWithinLimits, useSecondsLeft } from '../client/importLimits';
 import { t } from '../shared/i18n';
 
@@ -34,6 +35,7 @@ export const OpmlImporter: React.FC<OpmlImporterProps> = ({ isDark, onBusyChange
   const [savedError, setSavedError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
   const secondsLeft = useSecondsLeft(waitUntil);
   const pause = useRef(importPause());
   const stopRequested = useRef(false);
@@ -142,6 +144,7 @@ export const OpmlImporter: React.FC<OpmlImporterProps> = ({ isDark, onBusyChange
       // 피드를 하나 가져올 때마다가 아니라 한 번만 작업 공간을 새로고침한다.
       try { await onSubscribed(); } catch { /* 다음 새로고침 때 작업 공간을 다시 불러온다. */ }
       await reloadFailures();
+      setHistoryKey((key) => key + 1);
       busy.current = false;
       setRunning(false);
       setStopping(false);
@@ -237,6 +240,7 @@ export const OpmlImporter: React.FC<OpmlImporterProps> = ({ isDark, onBusyChange
         </details>
       )}
     </div>
+    <FeedlyHistoryStatus isDark={isDark} refreshKey={historyKey} />
     <SavedOpmlFailures
       failures={savedFailures}
       drafts={drafts}
